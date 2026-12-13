@@ -1,20 +1,56 @@
-
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { verifyUserAccess, type UserRole } from "@/lib/auth";
+import LanguageSelector from "@/components/LanguageSelector";
+import {
+  createTranslator,
+  getStoredPublicLanguage,
+  setStoredPublicLanguage,
+  type SupportedLanguage,
+} from "@/lib/language";
 
 const roles = [
-  { id: "student", name: "Student", icon: "🎓", color: "#168cff", route: "/student/dashboard" },
-  { id: "teacher", name: "Teacher", icon: "👩‍🏫", color: "#9955ee", route: "/teacher/dashboard" },
-  { id: "school-admin", name: "School Admin", icon: "🏫", color: "#ef983e", route: "/school-admin/dashboard" },
-  { id: "super-admin", name: "Super Admin", icon: "🛡️", color: "#08bda9", route: "/super-admin/dashboard" },
+  {
+    id: "student",
+    enName: "Student",
+    knName: "ವಿದ್ಯಾರ್ಥಿ",
+    icon: "🎓",
+    color: "#168cff",
+    route: "/student/dashboard",
+  },
+  {
+    id: "teacher",
+    enName: "Teacher",
+    knName: "ಶಿಕ್ಷಕರು",
+    icon: "👩‍🏫",
+    color: "#9955ee",
+    route: "/teacher/dashboard",
+  },
+  {
+    id: "school-admin",
+    enName: "School Admin",
+    knName: "ಶಾಲಾ ನಿರ್ವಾಹಕರು",
+    icon: "🏫",
+    color: "#ef983e",
+    route: "/school-admin/dashboard",
+  },
+  {
+    id: "super-admin",
+    enName: "Super Admin",
+    knName: "ಸೂಪರ್ ಅಡ್ಮಿನ್",
+    icon: "🛡️",
+    color: "#08bda9",
+    route: "/super-admin/dashboard",
+  },
 ];
 
 export default function LoginPage() {
   const router = useRouter();
 
+  const [language, setLanguage] = useState<SupportedLanguage>("English");
   const [role, setRole] = useState("student");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -22,7 +58,24 @@ export default function LoginPage() {
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
 
+  const t = createTranslator(language);
   const selectedRole = roles.find((item) => item.id === role)!;
+  const selectedRoleName =
+    language === "Kannada" ? selectedRole.knName : selectedRole.enName;
+
+  useEffect(() => {
+    setLanguage(getStoredPublicLanguage());
+    const params = new URLSearchParams(window.location.search);
+    const reason = params.get("reason");
+    if (reason) {
+      setMessage(reason);
+    }
+  }, []);
+
+  const handleLanguageSelect = (nextLang: SupportedLanguage) => {
+    setLanguage(nextLang);
+    setStoredPublicLanguage(nextLang);
+  };
 
   async function handleLogin(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -30,41 +83,65 @@ export default function LoginPage() {
     setMessage("");
 
     try {
-      const { data, error } = await supabase.auth.signInWithPassword({
+      const { error } = await supabase.auth.signInWithPassword({
         email,
         password,
       });
 
-      if (error) throw error;
-
-      const { data: profile, error: profileError } = await supabase
-        .from("profiles")
-        .select("role")
-        .eq("id", data.user.id)
-        .single();
-
-      if (profileError || !profile) {
-        await supabase.auth.signOut();
-        throw new Error("Your account profile was not found. Please contact your administrator.");
+      if (error) {
+        const lower = error.message.toLowerCase();
+        if (lower.includes("invalid login credentials")) {
+          throw new Error(
+            t(
+              "Invalid email or password.",
+              "ತಪ್ಪಾದ ಇಮೇಲ್ ಅಥವಾ ಪಾಸ್‌ವರ್ಡ್."
+            )
+          );
+        }
+        if (lower.includes("email not confirmed")) {
+          throw new Error(
+            t(
+              "Please confirm your email address before signing in.",
+              "ಸೈನ್ ಇನ್ ಮಾಡುವ ಮೊದಲು ದಯವಿಟ್ಟು ನಿಮ್ಮ ಇಮೇಲ್ ವಿಳಾಸವನ್ನು ದೃಢೀಕರಿಸಿ."
+            )
+          );
+        }
+        throw error;
       }
 
-      const roleMap: Record<string, string> = {
+      const roleMap: Record<string, UserRole> = {
         student: "Student",
         teacher: "Teacher",
         "school-admin": "School Admin",
         "super-admin": "Super Admin",
       };
 
-      if (profile.role !== roleMap[role]) {
+      const access = await verifyUserAccess(roleMap[role]);
+
+      if (access.status === "wrong_role") {
         await supabase.auth.signOut();
-        throw new Error("Your account does not have the selected role.");
+        throw new Error(
+          t(
+            "Your account does not have the selected role.",
+            "ನಿಮ್ಮ ಖಾತೆಗೆ ಆಯ್ಕೆಮಾಡಿದ ಪಾತ್ರವಿಲ್ಲ."
+          )
+        );
+      }
+
+      if (access.status !== "authorized") {
+        throw new Error(access.message);
       }
 
       router.push(selectedRole.route);
       router.refresh();
     } catch (error) {
       setMessage(
-        error instanceof Error ? error.message : "Login failed. Please try again."
+        error instanceof Error
+          ? error.message
+          : t(
+              "Login failed. Please try again.",
+              "ಲಾಗಿನ್ ವಿಫಲವಾಗಿದೆ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."
+            )
       );
     } finally {
       setLoading(false);
@@ -81,40 +158,71 @@ export default function LoginPage() {
           <span className="portal-brand-icon">P</span>
           <span>
             <strong>PRAGATHI</strong>
-            <small>LEARN · EXPLORE · GROW</small>
+            <small>
+              {t("LEARN · EXPLORE · GROW", "ಕಲಿಯಿರಿ · ಅನ್ವೇಷಿಸಿ · ಬೆಳೆಯಿರಿ")}
+            </small>
           </span>
         </a>
-        <span className="portal-header-tag">SMART LEARNING PLATFORM</span>
+        <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
+          <span className="portal-header-tag">
+            {t("SMART LEARNING PLATFORM", "ಸ್ಮಾರ್ಟ್ ಕಲಿಕಾ ವೇದಿಕೆ")}
+          </span>
+          <LanguageSelector
+            value={language}
+            onChange={handleLanguageSelect}
+            variant="dark"
+            ariaLabel={t("Select language", "ಭಾಷೆಯನ್ನು ಆಯ್ಕೆಮಾಡಿ")}
+          />
+        </div>
       </header>
 
       <div className="portal-layout">
         <section className="portal-intro">
-          <span className="portal-eyebrow">✦ THE FUTURE OF LEARNING</span>
+          <span className="portal-eyebrow">
+            ✦ {t("THE FUTURE OF LEARNING", "ಕಲಿಕೆಯ ಭವಿಷ್ಯ")}
+          </span>
           <h1>
-            Smart School
-            <span>Management</span>
+            {t("Smart School", "ಸ್ಮಾರ್ಟ್ ಶಾಲಾ")}
+            <span>{t("Management", "ನಿರ್ವಹಣೆ")}</span>
           </h1>
           <p>
-            Bringing students, teachers and schools together
-            through a smarter digital learning experience.
+            {t(
+              "Bringing students, teachers and schools together through a smarter digital learning experience.",
+              "ವಿದ್ಯಾರ್ಥಿಗಳು, ಶಿಕ್ಷಕರು ಮತ್ತು ಶಾಲೆಗಳನ್ನು ಉತ್ತಮ ಡಿಜಿಟಲ್ ಕಲಿಕಾ ಅನುಭವದ ಮೂಲಕ ಒಟ್ಟುಗೂಡಿಸುವುದು."
+            )}
           </p>
 
           <div className="portal-features">
-            <div><span>⚡</span> Track Learning Progress</div>
-            <div><span>▥</span> Interactive Education</div>
-            <div><span>◈</span> Secure & Reliable Platform</div>
+            <div>
+              <span>⚡</span> {t("Track Learning Progress", "ಕಲಿಕಾ ಪ್ರಗತಿಯನ್ನು ಟ್ರ್ಯಾಕ್ ಮಾಡಿ")}
+            </div>
+            <div>
+              <span>▥</span> {t("Interactive Education", "ಸಂವಾದಾತ್ಮಕ ಶಿಕ್ಷಣ")}
+            </div>
+            <div>
+              <span>◈</span> {t("Secure & Reliable Platform", "ಸುರಕ್ಷಿತ ಮತ್ತು ವಿಶ್ವಾಸಾರ್ಹ ವೇದಿಕೆ")}
+            </div>
           </div>
 
           <div className="portal-quote">
-            ✦ Empowering every child to learn, grow and achieve.
+            ✦{" "}
+            {t(
+              "Empowering every child to learn, grow and achieve.",
+              "ಪ್ರತಿಯೊಂದು ಮಗುವಿಗೂ ಕಲಿಯಲು, ಬೆಳೆಯಲು ಮತ್ತು ಸಾಧಿಸಲು ಶಕ್ತಿ ನೀಡುವುದು."
+            )}
           </div>
         </section>
 
         <section className="portal-panel">
           <div className="portal-panel-heading">
             <div className="portal-users-icon">♟</div>
-            <h2>Welcome Back!</h2>
-            <p>Select your role to access your account</p>
+            <h2>{t("Welcome Back!", "ಮರಳಿ ಸ್ವಾಗತ!")}</h2>
+            <p>
+              {t(
+                "Select your role to access your account",
+                "ನಿಮ್ಮ ಖಾತೆಯನ್ನು ಪ್ರವೇಶಿಸಲು ನಿಮ್ಮ ಪಾತ್ರವನ್ನು ಆಯ್ಕೆಮಾಡಿ"
+              )}
+            </p>
           </div>
 
           <div className="portal-grid">
@@ -130,9 +238,13 @@ export default function LoginPage() {
               >
                 <span className="portal-card-icon">{item.icon}</span>
                 <span className="portal-card-content">
-                  <strong>{item.name}</strong>
+                  <strong>
+                    {language === "Kannada" ? item.knName : item.enName}
+                  </strong>
                   <small>
-                    {role === item.id ? "✓ Selected" : "Select portal →"}
+                    {role === item.id
+                      ? `✓ ${t("Selected", "ಆಯ್ಕೆಮಾಡಲಾಗಿದೆ")}`
+                      : t("Select portal →", "ಪೋರ್ಟಲ್ ಆಯ್ಕೆಮಾಡಿ →")}
                   </small>
                 </span>
               </button>
@@ -141,26 +253,37 @@ export default function LoginPage() {
 
           <div className="common-login-form">
             <div className="selected-role-label">
-              Signing in as <strong>{selectedRole.name}</strong>
+              {t("Signing in as", "ಈ ಪಾತ್ರದಲ್ಲಿ ಸೈನ್ ಇನ್ ಆಗುತ್ತಿದ್ದೀರಿ")}{" "}
+              <strong>{selectedRoleName}</strong>
             </div>
 
             <form onSubmit={handleLogin}>
-              <label htmlFor="login-email">Email Address</label>
+              <label htmlFor="login-email">
+                {t("Email Address", "ಇಮೇಲ್ ವಿಳಾಸ")}
+              </label>
               <input
                 id="login-email"
                 type="email"
-                placeholder="Enter your email address"
+                placeholder={t(
+                  "Enter your email address",
+                  "ನಿಮ್ಮ ಇಮೇಲ್ ವಿಳಾಸವನ್ನು ನಮೂದಿಸಿ"
+                )}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
               />
 
-              <label htmlFor="login-password">Password</label>
+              <label htmlFor="login-password">
+                {t("Password", "ಪಾಸ್‌ವರ್ಡ್")}
+              </label>
               <div className="common-password">
                 <input
                   id="login-password"
                   type={showPassword ? "text" : "password"}
-                  placeholder="Enter your password"
+                  placeholder={t(
+                    "Enter your password",
+                    "ನಿಮ್ಮ ಪಾಸ್‌ವರ್ಡ್ ಅನ್ನು ನಮೂದಿಸಿ"
+                  )}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
@@ -169,12 +292,14 @@ export default function LoginPage() {
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
                 >
-                  {showPassword ? "Hide" : "Show"}
+                  {showPassword ? t("Hide", "ಮರೆಮಾಡಿ") : t("Show", "ತೋರಿಸಿ")}
                 </button>
               </div>
 
               <div className="common-forgot">
-                <a href="/forgot-password">Forgot password?</a>
+                <a href="/forgot-password">
+                  {t("Forgot password?", "ಪಾಸ್‌ವರ್ಡ್ ಮರೆತಿದ್ದೀರಾ?")}
+                </a>
               </div>
 
               <button
@@ -183,24 +308,42 @@ export default function LoginPage() {
                 style={{ background: selectedRole.color }}
                 disabled={loading}
               >
-                {loading ? "Signing In..." : `Sign In as ${selectedRole.name} →`}
+                {loading
+                  ? t("Signing In...", "ಸೈನ್ ಇನ್ ಆಗುತ್ತಿದೆ...")
+                  : t(
+                      `Sign In as ${selectedRoleName} →`,
+                      `${selectedRoleName} ಆಗಿ ಸೈನ್ ಇನ್ ಮಾಡಿ →`
+                    )}
               </button>
             </form>
 
             {message && (
-              <p className="common-message" role="status">{message}</p>
+              <p className="common-message" role="status">
+                {message}
+              </p>
             )}
           </div>
 
           <div className="portal-security">
-            🔒 Secure Access &nbsp; ✦ Smart Education
+            🔒 {t("Secure Access", "ಸುರಕ್ಷಿತ ಪ್ರವೇಶ")} &nbsp; ✦{" "}
+            {t("Smart Education", "ಸ್ಮಾರ್ಟ್ ಶಿಕ್ಷಣ")}
           </div>
         </section>
       </div>
 
       <footer className="portal-footer">
-        <span>Secure | Reliable | Future Ready</span>
-        <span>PRAGATHI © 2026. All Rights Reserved.</span>
+        <span>
+          {t(
+            "Secure | Reliable | Future Ready",
+            "ಸುರಕ್ಷಿತ | ವಿಶ್ವಾಸಾರ್ಹ | ಭವಿಷ್ಯಕ್ಕೆ ಸಿದ್ಧ"
+          )}
+        </span>
+        <span>
+          {t(
+            "PRAGATHI © 2026. All Rights Reserved.",
+            "PRAGATHI © 2026. ಎಲ್ಲಾ ಹಕ್ಕುಗಳನ್ನು ಕಾಯ್ದಿರಿಸಲಾಗಿದೆ."
+          )}
+        </span>
       </footer>
     </main>
   );

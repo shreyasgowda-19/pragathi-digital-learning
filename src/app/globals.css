@@ -5470,85 +5470,1772 @@ body {
   font-size: 14px;
 }
 
-/* Student Learning Materials */
+/* Student Dashboard - PRAGATHI Brand Theme & Responsive Components */
 
-.student-materials-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 20px;
+.student-dashboard {
+  background: #fbfaf5;
+  color: #263d34;
+}
+
+.student-dashboard .student-sidebar {
+  background: #173b30;
+  border-right: 1px solid #26765b33;
+  color: #ffffff;
+}
+
+.student-dashboard .student-brand small {
+  color: #b9e0cf;
+}
+
+.student-dashboard .student-logo {
+  background: #26765b;
+  color: #ffffff;
+}
+
+.student-dashboard .student-menu-label {
+  color: #9ec8b6;
+}
+
+.student-dashboard .student-menu-item {
+  color: #d8ebe2;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.student-dashboard .student-menu-item:hover,
+.student-dashboard .student-menu-item.selected {
+  background: #26765b;
+  color: #ffffff;
+}
+
+.student-dashboard .student-sidebar-bottom {
+  background: #214e3f;
+  border: 1px solid #ffffff1f;
+}
+
+.student-dashboard .student-sidebar-bottom p {
+  color: #d2e6dc;
+}
+
+.student-dashboard .student-logout {
+  color: #ffd0d0;
+}
+
+.student-dashboard .student-main {
+  background: #fbfaf5;
+  color: #263d34;
+}
+
+.student-dashboard .student-breadcrumb {
+  color: #26765b;
+}
+
+.student-dashboard .student-topbar h2 {
+  color: #173b30;
+}
+
+.student-dashboard .student-top-actions select {
+  background: #ffffff;
+  color: #173b30;
+  border: 1px solid #d5e2da;
+  font-weight: 600;
+}
+
+.student-dashboard .student-avatar {
+  background: #26765b;
+  color: #ffffff;
+}
+
+.student-dashboard .student-welcome {
+  background: linear-gradient(120deg, #173b30, #26765b);
+  color: #ffffff;
+}
+
+.student-dashboard .student-welcome span {
+  color: #c9eadb;
+}
+
+.student-dashboard .student-welcome p {
+  color: #e6f4ed;
+}
+
+.student-dashboard .student-welcome button,
+.student-dashboard .student-placeholder button {
+  background: #ffffff;
+  color: #173b30;
+}
+
+.student-dashboard .student-welcome button:hover,
+.student-dashboard .student-placeholder button:hover {
+  background: #eaf5ef;
+}
+
+.student-dashboard .student-stats article {
+  background: #ffffff;
+  border: 1px solid #e1ebe4;
+  box-shadow: 0 4px 14px rgba(23, 59, 48, 0.04);
+}
+
+.student-dashboard .student-stats strong {
+  color: #26765b;
+}
+
+.student-dashboard .student-stats small {
+  color: #77857d;
+}
+
+.student-dashboard .student-section-heading {
+  flex-wrap: wrap;
+}
+
+.student-dashboard .student-section-heading span {
+  color: #26765b;
+}
+
+.student-dashboard .student-section-heading h2 {
+  color: #173b30;
+}
+
+.student-dashboard .student-section-heading p {
+  color: #77857d;
+  font-size: 14px;
+  margin-top: 6px;
+}
+
+.student-dashboard .student-section-heading button {
+  color: #26765b;
+  font-weight: 700;
+}
+
+.student-dashboard .student-subject-card {
+  background: #ffffff;
+  border: 1px solid #e1ebe4;
+  box-shadow: 0 4px 14px rgba(23, 59, 48, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.student-dashboard .student-subject-icon {
+  background: #eaf4ee;
+  color: #26765b;
+}
+
+.student-dashboard .student-subject-card h3 {
+  color: #173b30;
+  font-size: 16px;
+  margin: 8px 0 2px;
+}
+
+.student-dashboard .student-subject-card p {
+  color: #77857d;
+  font-size: 13px;
+  margin: 0;
+}
+
+.student-dashboard .student-class-pill {
+  display: inline-block;
+  align-self: flex-start;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #eaf4ee;
+  color: #26765b;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.student-dashboard .student-progress-info {
+  color: #77857d;
+  font-size: 12px;
+  margin-top: 8px;
+}
+
+.student-dashboard .student-progress-info strong {
+  color: #26765b;
+}
+
+.student-dashboard .student-progress {
+  background: #e5eee8;
+  height: 8px;
+  margin: 4px 0 10px;
+}
+
+.student-dashboard .student-progress div {
+  background: #26765b;
+}
+
+.student-dashboard .student-subject-card button {
+  color: #26765b;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: left;
+  padding: 0;
+  margin-top: auto;
+}
+
+.student-dashboard .student-activity {
+  background: #ffffff;
+  border: 1px solid #e1ebe4;
+}
+
+.student-dashboard .student-activity-icon {
+  background: #eaf4ee;
+  color: #26765b;
+}
+
+.student-dashboard .student-activity strong {
+  color: #173b30;
+  font-size: 14px;
+}
+
+.student-dashboard .student-activity small,
+.student-dashboard .student-activity time {
+  color: #77857d;
+  font-size: 12px;
+}
+
+.student-dashboard .student-placeholder {
+  min-height: 240px;
+  background: #ffffff;
+  border: 1px solid #e1ebe4;
+  border-radius: 16px;
+  padding: 32px 24px;
+  color: #263d34;
+}
+
+.student-dashboard .student-placeholder h3 {
+  color: #173b30;
+  margin: 0 0 8px;
+}
+
+.student-dashboard .student-placeholder p {
+  color: #77857d;
+  margin: 0;
+}
+
+.student-dashboard .student-description {
+  color: #77857d;
+  font-size: 13px;
+  margin-top: 16px;
+}
+
+.student-dashboard .student-footer {
+  border-top: 1px solid #e1ebe4;
+  color: #77857d;
+  font-size: 11px;
   margin-top: 24px;
 }
 
-.student-material-card {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 22px;
-  border: 1px solid rgba(120, 160, 210, 0.2);
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.04);
-  transition: transform 0.2s ease, border-color 0.2s ease;
+.student-dashboard .academic-summary,
+.student-dashboard .daily-attendance,
+.student-dashboard .offline-banner,
+.student-dashboard .achievements-banner {
+  background: linear-gradient(120deg, #173b30, #26765b);
+  color: #ffffff;
 }
 
-.student-material-card:hover {
-  transform: translateY(-3px);
-  border-color: rgba(80, 180, 255, 0.55);
+.student-dashboard .academic-section > span,
+.student-dashboard .tests-heading > span,
+.student-dashboard .daily-heading > span,
+.student-dashboard .offline-heading > span,
+.student-dashboard .achievements-heading > span,
+.student-dashboard .settings-heading > span {
+  color: #26765b;
 }
 
-.student-material-icon {
-  font-size: 32px;
+.student-dashboard .academic-section h2,
+.student-dashboard .academic-stats article strong,
+.student-dashboard .academic-subject-card h3,
+.student-dashboard .academic-improve h3,
+.student-dashboard .tests-heading h2,
+.student-dashboard .tests-summary strong,
+.student-dashboard .tests-section h2,
+.student-dashboard .tests-card strong,
+.student-dashboard .daily-heading h2,
+.student-dashboard .daily-section h2,
+.student-dashboard .daily-activity-info strong,
+.student-dashboard .daily-remark strong,
+.student-dashboard .offline-heading h2,
+.student-dashboard .offline-filters h2,
+.student-dashboard .offline-card h3,
+.student-dashboard .offline-sync h3,
+.student-dashboard .achievements-heading h2,
+.student-dashboard .achievements-section h2,
+.student-dashboard .achievement-card h3,
+.student-dashboard .settings-heading h2,
+.student-dashboard .settings-profile h3,
+.student-dashboard .settings-subtitle,
+.student-dashboard .settings-info-grid strong {
+  color: #173b30;
 }
 
-.student-material-info > span {
-  color: #55baff;
-  font-size: 12px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 1px;
+.student-dashboard .academic-stats article small,
+.student-dashboard .academic-subject-card small,
+.student-dashboard .academic-results small,
+.student-dashboard .academic-improve p,
+.student-dashboard .tests-heading p,
+.student-dashboard .tests-summary span,
+.student-dashboard .tests-card p,
+.student-dashboard .daily-heading p,
+.student-dashboard .daily-activity-info p,
+.student-dashboard .daily-remark small,
+.student-dashboard .offline-heading p,
+.student-dashboard .offline-filters p,
+.student-dashboard .offline-card > p,
+.student-dashboard .offline-details,
+.student-dashboard .achievements-heading p,
+.student-dashboard .achievements-section > p,
+.student-dashboard .achievement-card p,
+.student-dashboard .settings-heading p,
+.student-dashboard .settings-description,
+.student-dashboard .settings-profile p,
+.student-dashboard .settings-info-grid span {
+  color: #77857d;
 }
 
-.student-material-info h3 {
-  margin: 8px 0;
-  font-size: 18px;
+.student-dashboard .academic-stats article,
+.student-dashboard .academic-subject-card,
+.student-dashboard .academic-results,
+.student-dashboard .tests-summary article,
+.student-dashboard .tests-card,
+.student-dashboard .daily-activity,
+.student-dashboard .offline-card,
+.student-dashboard .achievement-card,
+.student-dashboard .settings-card {
+  border-color: #e1ebe4;
 }
 
-.student-material-info p {
-  font-size: 14px;
-  line-height: 1.6;
-  opacity: 0.75;
+.student-dashboard .offline-type {
+  background: #eaf4ee;
+  color: #26765b;
 }
 
-.student-material-meta {
+.student-dashboard .offline-download-btn {
+  background: #26765b;
+  color: #ffffff;
+}
+
+.student-dashboard .offline-download-btn:hover:not(:disabled) {
+  background: #173b30;
+}
+
+.student-dashboard .offline-download-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.student-dashboard .offline-sync {
+  background: #f1f7f3;
+  border-color: #d7e7dd;
+}
+
+.student-dashboard .offline-sync p,
+.student-dashboard .offline-sync small {
+  color: #263d34;
+}
+
+.student-dashboard .settings-avatar {
+  background: #26765b;
+}
+
+.student-dashboard .settings-info-grid div {
+  background: #fbfaf5;
+  border: 1px solid #e6efe9;
+}
+
+.student-dashboard .settings-language-options button {
+  background: #fbfaf5;
+  border-color: #dbe7df;
+  color: #263d34;
+}
+
+.student-dashboard .settings-language-options button.selected {
+  background: #eaf4ee;
+  color: #173b30;
+  border-color: #26765b;
+}
+
+.student-dashboard .settings-note {
+  background: #f1f7f3;
+  color: #263d34;
+}
+
+/* Filter Tabs, Alerts, Video & Material Cards */
+
+.student-dashboard .student-filter-tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 12px;
+  gap: 10px;
+  margin-bottom: 20px;
 }
 
-.student-material-meta span {
-  padding: 5px 10px;
-  border-radius: 20px;
-  background: rgba(80, 180, 255, 0.1);
-  font-size: 12px;
-}
-
-.student-material-card button {
-  width: 100%;
-  padding: 11px 16px;
-  border: none;
-  border-radius: 10px;
-  background: #1689dc;
-  color: white;
+.student-dashboard .student-filter-btn {
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid #d5e2da;
+  background: #ffffff;
+  color: #263d34;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
 
-.student-material-card button:hover {
-  background: #0874c2;
+.student-dashboard .student-filter-btn.active {
+  background: #26765b;
+  border-color: #26765b;
+  color: #ffffff;
 }
 
-@media (max-width: 600px) {
-  .student-materials-grid {
+.student-dashboard .student-status-banner {
+  padding: 13px 16px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 18px;
+}
+
+.student-dashboard .student-status-banner.error {
+  background: #fdf2f2;
+  border: 1px solid #f4cccc;
+  color: #9e2a2b;
+}
+
+.student-dashboard .student-status-banner.success {
+  background: #edf7f1;
+  border: 1px solid #c6e5d3;
+  color: #173b30;
+}
+
+.student-dashboard .student-materials-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  margin-top: 12px;
+}
+
+.student-dashboard .student-material-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+  border: 1px solid #e1ebe4;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 4px 14px rgba(23, 59, 48, 0.04);
+  transition: border-color 0.2s ease;
+}
+
+.student-dashboard .student-material-card:hover {
+  transform: none;
+  border-color: #26765b;
+}
+
+.student-dashboard .student-video-thumb {
+  position: relative;
+  height: 128px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #173b30, #26765b);
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.student-dashboard .student-video-thumb.pdf {
+  background: linear-gradient(135deg, #eaf4ee, #d6ebe0);
+  color: #173b30;
+}
+
+.student-dashboard .student-video-play-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.2);
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+}
+
+.student-dashboard .student-video-thumb.pdf .student-video-play-icon {
+  background: #ffffff;
+  color: #26765b;
+}
+
+.student-dashboard .student-format-badge {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(23, 59, 48, 0.85);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.student-dashboard .student-material-info > span {
+  color: #26765b;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+}
+
+.student-dashboard .student-material-info h3 {
+  color: #173b30;
+  margin: 6px 0;
+  font-size: 17px;
+}
+
+.student-dashboard .student-material-info p {
+  color: #77857d;
+  font-size: 13px;
+  line-height: 1.5;
+  opacity: 1;
+}
+
+.student-dashboard .student-material-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.student-dashboard .student-material-meta span {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #f1f7f3;
+  color: #263d34;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.student-dashboard .student-card-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.student-dashboard .student-btn-primary {
+  width: 100%;
+  padding: 11px 14px;
+  border: none;
+  border-radius: 10px;
+  background: #26765b;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.student-dashboard .student-btn-primary:hover:not(:disabled) {
+  background: #173b30;
+}
+
+.student-dashboard .student-btn-secondary {
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid #cde0d4;
+  border-radius: 10px;
+  background: #fbfaf5;
+  color: #173b30;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.student-dashboard .student-btn-secondary:hover:not(:disabled) {
+  background: #eaf4ee;
+}
+
+.student-dashboard .student-btn-danger {
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid #f0c9c9;
+  border-radius: 10px;
+  background: #fdf2f2;
+  color: #9e2a2b;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.student-dashboard .student-btn-danger:hover:not(:disabled) {
+  background: #fae2e2;
+}
+
+.student-dashboard .student-btn-primary:disabled,
+.student-dashboard .student-btn-secondary:disabled,
+.student-dashboard .student-btn-danger:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+@media (max-width: 1050px) {
+  .student-dashboard .student-materials-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 650px) {
+  .student-dashboard .student-materials-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* =====================================
+   PRAGATHI LEARNING GAMES MODULE
+===================================== */
+
+.student-dashboard .games-section {
+  display: grid;
+  gap: 24px;
+}
+
+.student-dashboard .games-welcome-banner {
+  background: linear-gradient(125deg, #173b30, #26765b);
+  color: #ffffff;
+  border-radius: 22px;
+  padding: 28px 32px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+}
+
+.student-dashboard .games-eyebrow {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.6px;
+  color: #cbead9;
+}
+
+.student-dashboard .games-welcome-banner h1 {
+  font-family: "Manrope", sans-serif;
+  font-size: clamp(24px, 3vw, 34px);
+  margin: 10px 0 8px;
+  color: #ffffff;
+}
+
+.student-dashboard .games-welcome-banner p {
+  margin: 0;
+  color: #e6f4ed;
+  font-size: 14px;
+  line-height: 1.6;
+  max-width: 620px;
+}
+
+.student-dashboard .games-banner-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.student-dashboard .games-pill-light {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.student-dashboard .games-welcome-art {
+  font-size: 76px;
+  flex-shrink: 0;
+}
+
+.student-dashboard .games-class-switcher {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: #ffffff;
+  border: 1px solid #e1ebe4;
+  border-radius: 14px;
+  padding: 14px 18px;
+}
+
+.student-dashboard .games-class-switcher label {
+  font-size: 13px;
+  font-weight: 700;
+  color: #173b30;
+}
+
+.student-dashboard .games-class-switcher select {
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid #d5e2da;
+  background: #fbfaf5;
+  color: #173b30;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.student-dashboard .games-sync-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  border-radius: 14px;
+  border: 1px solid #d7e7dd;
+  background: #f1f7f3;
+  color: #263d34;
+}
+
+.student-dashboard .games-sync-bar.pending {
+  background: #fff8e6;
+  border-color: #f0d799;
+}
+
+.student-dashboard .games-sync-bar.warning {
+  background: #fdf2f2;
+  border-color: #f4cccc;
+  color: #8b2324;
+}
+
+.student-dashboard .games-sync-bar p {
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+
+.student-dashboard .games-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 15px;
+}
+
+.student-dashboard .games-stats-grid article {
+  background: #ffffff;
+  border: 1px solid #e1ebe4;
+  border-radius: 16px;
+  padding: 18px 20px;
+  display: grid;
+  gap: 6px;
+  box-shadow: 0 4px 14px rgba(23, 59, 48, 0.04);
+}
+
+.student-dashboard .games-stats-grid article span {
+  font-size: 24px;
+}
+
+.student-dashboard .games-stats-grid article strong {
+  font-family: "Manrope", sans-serif;
+  font-size: 26px;
+  color: #26765b;
+}
+
+.student-dashboard .games-stats-grid article small {
+  color: #77857d;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.student-dashboard .games-continue-card {
+  background: #ffffff;
+  border: 2px solid #cbe4d6;
+  border-radius: 18px;
+  padding: 20px 24px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.student-dashboard .games-section-tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  color: #26765b;
+}
+
+.student-dashboard .games-continue-info h3 {
+  margin: 6px 0 4px;
+  font-size: 19px;
+  color: #173b30;
+}
+
+.student-dashboard .games-continue-info p {
+  margin: 0;
+  font-size: 13px;
+  color: #77857d;
+}
+
+.student-dashboard .games-continue-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.student-dashboard .games-block {
+  display: grid;
+  gap: 16px;
+}
+
+.student-dashboard .games-block-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.student-dashboard .games-block-header h2 {
+  margin: 4px 0 0;
+  font-family: "Manrope", sans-serif;
+  font-size: 22px;
+  color: #173b30;
+}
+
+.student-dashboard .games-progress-summary-pill {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #eaf4ee;
+  color: #26765b;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.student-dashboard .games-category-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.student-dashboard .games-category-card {
+  background: #ffffff;
+  border: 1px solid #e1ebe4;
+  border-radius: 18px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 4px 14px rgba(23, 59, 48, 0.04);
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.student-dashboard .games-category-card:hover {
+  border-color: #26765b;
+  transform: translateY(-2px);
+}
+
+.student-dashboard .games-category-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.student-dashboard .games-category-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  font-size: 26px;
+  font-weight: 800;
+}
+
+.student-dashboard .games-subject-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #fbfaf5;
+  border: 1px solid #e1ebe4;
+  color: #263d34;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.student-dashboard .games-category-card h3 {
+  margin: 4px 0 0;
+  font-size: 18px;
+  color: #173b30;
+}
+
+.student-dashboard .games-category-card p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #77857d;
+}
+
+.student-dashboard .games-category-metrics {
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fbfaf5;
+  border: 1px solid #edf2ee;
+  font-size: 12px;
+  color: #77857d;
+  margin-top: auto;
+}
+
+.student-dashboard .games-category-metrics strong {
+  color: #173b30;
+}
+
+.student-dashboard .games-badges-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.student-dashboard .games-badge-card {
+  background: #ffffff;
+  border: 1px solid #e1ebe4;
+  border-radius: 16px;
+  padding: 18px;
+  display: grid;
+  gap: 6px;
+  text-align: center;
+}
+
+.student-dashboard .games-badge-card.earned {
+  border-color: #26765b;
+  background: linear-gradient(180deg, #ffffff, #f2f9f5);
+}
+
+.student-dashboard .games-badge-card.locked {
+  opacity: 0.78;
+}
+
+.student-dashboard .games-badge-icon {
+  font-size: 34px;
+}
+
+.student-dashboard .games-badge-card h3 {
+  margin: 4px 0 0;
+  font-size: 16px;
+  color: #173b30;
+}
+
+.student-dashboard .games-badge-card p {
+  margin: 0;
+  font-size: 12px;
+  color: #77857d;
+  line-height: 1.5;
+}
+
+.student-dashboard .games-badge-card small {
+  font-size: 11px;
+  font-weight: 700;
+  color: #26765b;
+}
+
+.student-dashboard .games-badge-status {
+  justify-self: center;
+  margin-top: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: #eaf4ee;
+  color: #173b30;
+}
+
+.student-dashboard .games-badge-card.locked .games-badge-status {
+  background: #f2f4f3;
+  color: #77857d;
+}
+
+.student-dashboard .games-recent-list {
+  display: grid;
+  gap: 10px;
+}
+
+.student-dashboard .games-recent-item {
+  background: #ffffff;
+  border: 1px solid #e1ebe4;
+  border-radius: 14px;
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.student-dashboard .games-recent-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.student-dashboard .games-recent-main {
+  flex: 1;
+  min-width: 180px;
+  display: grid;
+  gap: 3px;
+}
+
+.student-dashboard .games-recent-main strong {
+  color: #173b30;
+  font-size: 14px;
+}
+
+.student-dashboard .games-recent-main small {
+  color: #77857d;
+  font-size: 12px;
+}
+
+.student-dashboard .games-sync-chip {
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.student-dashboard .games-sync-chip.synced {
+  background: #eaf4ee;
+  color: #26765b;
+}
+
+.student-dashboard .games-sync-chip.pending {
+  background: #fff6dc;
+  color: #8a6210;
+}
+
+.student-dashboard .games-sync-chip.failed {
+  background: #fdf2f2;
+  color: #9e2a2b;
+}
+
+/* Interactive Game Player */
+
+.student-dashboard .games-player-card {
+  background: #ffffff;
+  border: 1px solid #dce7e0;
+  border-radius: 22px;
+  padding: 24px 28px;
+  display: grid;
+  gap: 20px;
+  box-shadow: 0 10px 28px rgba(23, 59, 48, 0.06);
+}
+
+.student-dashboard .games-player-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.student-dashboard .games-back-link {
+  background: #fbfaf5;
+  border: 1px solid #d5e2da;
+  color: #173b30;
+  border-radius: 10px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.student-dashboard .games-player-badges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.student-dashboard .games-class-badge,
+.student-dashboard .games-points-pill,
+.student-dashboard .games-timer-pill {
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.student-dashboard .games-class-badge {
+  background: #eaf4ee;
+  color: #26765b;
+}
+
+.student-dashboard .games-points-pill {
+  background: #fff6dc;
+  color: #8a6210;
+}
+
+.student-dashboard .games-timer-pill {
+  background: #eef4fa;
+  color: #1d5d7a;
+}
+
+.student-dashboard .games-intro-hero {
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+}
+
+.student-dashboard .games-intro-icon {
+  width: 72px;
+  height: 72px;
+  border-radius: 20px;
+  display: grid;
+  place-items: center;
+  font-size: 36px;
+  font-weight: 800;
+}
+
+.student-dashboard .games-intro-hero h2 {
+  margin: 4px 0 0;
+  font-size: 26px;
+  color: #173b30;
+}
+
+.student-dashboard .games-intro-hero p {
+  margin: 0;
+  color: #77857d;
+  max-width: 560px;
+}
+
+.student-dashboard .games-instructions-box {
+  background: #fbfaf5;
+  border: 1px solid #e1ebe4;
+  border-radius: 16px;
+  padding: 18px 20px;
+}
+
+.student-dashboard .games-instructions-box h3 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  color: #173b30;
+}
+
+.student-dashboard .games-instructions-box p,
+.student-dashboard .games-instructions-box li {
+  color: #263d34;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.student-dashboard .games-instructions-box ul {
+  margin: 10px 0 0;
+  padding-left: 20px;
+}
+
+.student-dashboard .games-timer-toggle {
+  background: #f5f9f6;
+  border: 1px solid #dce8e0;
+  border-radius: 12px;
+  padding: 12px 16px;
+}
+
+.student-dashboard .games-timer-toggle label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #263d34;
+  cursor: pointer;
+}
+
+.student-dashboard .games-intro-actions {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.student-dashboard .games-btn-primary {
+  padding: 12px 20px;
+  border: none;
+  border-radius: 12px;
+  background: #26765b;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+
+.student-dashboard .games-btn-primary:hover:not(:disabled) {
+  background: #173b30;
+}
+
+.student-dashboard .games-btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.student-dashboard .games-btn-secondary {
+  padding: 11px 18px;
+  border: 1px solid #cde0d4;
+  border-radius: 12px;
+  background: #fbfaf5;
+  color: #173b30;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.student-dashboard .games-btn-secondary:hover:not(:disabled) {
+  background: #eaf4ee;
+}
+
+.student-dashboard .games-btn-hint {
+  padding: 10px 16px;
+  border: 1px solid #ead7a3;
+  border-radius: 12px;
+  background: #fffaf0;
+  color: #7c5610;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.student-dashboard .games-progress-block {
+  display: grid;
+  gap: 8px;
+}
+
+.student-dashboard .games-progress-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  color: #263d34;
+}
+
+.student-dashboard .games-progress-track {
+  height: 10px;
+  border-radius: 999px;
+  background: #e7f0ea;
+  overflow: hidden;
+}
+
+.student-dashboard .games-progress-track div {
+  height: 100%;
+  background: #26765b;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.student-dashboard .games-question-box {
+  background: #fbfaf5;
+  border: 1px solid #e4ede7;
+  border-radius: 18px;
+  padding: 22px;
+  display: grid;
+  gap: 16px;
+}
+
+.student-dashboard .games-topic-pill {
+  justify-self: start;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #eaf4ee;
+  color: #26765b;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.student-dashboard .games-question-box h3 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.45;
+  color: #173b30;
+}
+
+.student-dashboard .games-activity-body {
+  display: grid;
+  gap: 16px;
+}
+
+.student-dashboard .games-artwork-box {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 18px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid #e5eee8;
+}
+
+.student-dashboard .games-artwork-emoji {
+  font-size: 46px;
+  letter-spacing: 6px;
+}
+
+.student-dashboard .games-counting-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
+.student-dashboard .games-interaction-tip {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: #77857d;
+  font-weight: 600;
+}
+
+.student-dashboard .games-options-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.student-dashboard .games-option-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 2px solid #dce7e0;
+  border-radius: 14px;
+  background: #ffffff;
+  color: #173b30;
+  font-size: 15px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.student-dashboard .games-option-btn.selected {
+  border-color: #26765b;
+  background: #eaf4ee;
+}
+
+.student-dashboard .games-option-badge {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #f1f7f3;
+  color: #26765b;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.student-dashboard .games-option-btn.selected .games-option-badge {
+  background: #26765b;
+  color: #ffffff;
+}
+
+.student-dashboard .games-order-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 10px;
+}
+
+.student-dashboard .games-order-card {
+  background: #ffffff;
+  border: 2px solid #d7e5dc;
+  border-radius: 14px;
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  cursor: grab;
+}
+
+.student-dashboard .games-order-card.dragging {
+  opacity: 0.65;
+  border-color: #26765b;
+}
+
+.student-dashboard .games-order-step {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #eaf4ee;
+  color: #26765b;
+  font-size: 12px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+}
+
+.student-dashboard .games-order-label {
+  font-size: 18px;
+  color: #173b30;
+  text-align: center;
+}
+
+.student-dashboard .games-order-controls {
+  display: flex;
+  gap: 8px;
+}
+
+.student-dashboard .games-order-controls button {
+  padding: 5px 10px;
+  border: 1px solid #d5e2da;
+  border-radius: 8px;
+  background: #fbfaf5;
+  color: #173b30;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.student-dashboard .games-order-controls button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.student-dashboard .games-match-board {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.student-dashboard .games-match-col {
+  display: grid;
+  gap: 10px;
+}
+
+.student-dashboard .games-match-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 13px 15px;
+  border: 2px solid #dce7e0;
+  border-radius: 14px;
+  background: #ffffff;
+  color: #173b30;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.student-dashboard .games-match-card.active {
+  border-color: #26765b;
+  background: #eaf4ee;
+}
+
+.student-dashboard .games-match-card.paired {
+  border-color: #26765b;
+  background: #f3faf6;
+}
+
+.student-dashboard .games-match-card.awaiting {
+  border-style: dashed;
+}
+
+.student-dashboard .games-pair-pill {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #26765b;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.student-dashboard .games-clear-link {
+  margin-top: 10px;
+  background: transparent;
+  border: none;
+  color: #26765b;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0;
+}
+
+.student-dashboard .games-meaning-pill {
+  display: inline-block;
+  margin: 0 0 10px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #fff6dc;
+  color: #7c5610;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.student-dashboard .games-slots-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.student-dashboard .games-slot-box {
+  min-width: 50px;
+  height: 52px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 2px dashed #9cb7a8;
+  background: #ffffff;
+  color: #173b30;
+  font-size: 19px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.student-dashboard .games-slot-box.fixed {
+  border-style: solid;
+  border-color: #d5e2da;
+  background: #eaf4ee;
+  cursor: default;
+}
+
+.student-dashboard .games-slot-box.filled:not(.fixed) {
+  border-style: solid;
+  border-color: #26765b;
+  background: #ffffff;
+}
+
+.student-dashboard .games-tile-pool {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.student-dashboard .games-tile-btn {
+  min-width: 48px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  border: 2px solid #26765b;
+  background: #ffffff;
+  color: #173b30;
+  font-size: 17px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.student-dashboard .games-tile-btn.used {
+  opacity: 0.35;
+  border-color: #d5e2da;
+  cursor: not-allowed;
+}
+
+.student-dashboard .games-visual-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.student-dashboard .games-visual-card {
+  padding: 16px 12px;
+  border: 2px solid #dce7e0;
+  border-radius: 16px;
+  background: #ffffff;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  cursor: pointer;
+  color: #173b30;
+}
+
+.student-dashboard .games-visual-card.selected {
+  border-color: #26765b;
+  background: #eaf4ee;
+}
+
+.student-dashboard .games-visual-emoji {
+  font-size: 40px;
+}
+
+.student-dashboard .games-hint-box {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: #fff9e8;
+  border: 1px solid #f0d799;
+  color: #6b4b0e;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.student-dashboard .games-feedback-box {
+  padding: 15px 18px;
+  border-radius: 14px;
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.student-dashboard .games-feedback-box.correct {
+  background: #edf7f1;
+  border: 1px solid #bde0cb;
+  color: #173b30;
+}
+
+.student-dashboard .games-feedback-box.incorrect {
+  background: #fff5eb;
+  border: 1px solid #f3cba5;
+  color: #7d4410;
+}
+
+.student-dashboard .games-feedback-box p {
+  margin: 0;
+  line-height: 1.55;
+}
+
+.student-dashboard .games-action-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.student-dashboard .games-action-right {
+  margin-left: auto;
+}
+
+.student-dashboard .games-result-header {
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+}
+
+.student-dashboard .games-result-trophy {
+  font-size: 54px;
+}
+
+.student-dashboard .games-result-header span {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.6px;
+  color: #26765b;
+}
+
+.student-dashboard .games-result-header h2 {
+  margin: 0;
+  color: #173b30;
+}
+
+.student-dashboard .games-result-header p {
+  margin: 0;
+  color: #77857d;
+}
+
+.student-dashboard .games-result-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.student-dashboard .games-result-stats article {
+  background: #fbfaf5;
+  border: 1px solid #e1ebe4;
+  border-radius: 14px;
+  padding: 16px;
+  text-align: center;
+  display: grid;
+  gap: 4px;
+}
+
+.student-dashboard .games-result-stats strong {
+  font-size: 26px;
+  color: #26765b;
+}
+
+.student-dashboard .games-result-stats span {
+  font-size: 12px;
+  color: #77857d;
+}
+
+.student-dashboard .games-result-breakdown {
+  background: #fbfaf5;
+  border: 1px solid #e1ebe4;
+  border-radius: 14px;
+  padding: 14px 18px;
+  display: grid;
+  gap: 8px;
+}
+
+.student-dashboard .games-result-breakdown div {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  color: #263d34;
+}
+
+.student-dashboard .games-result-breakdown div.highlight {
+  color: #26765b;
+  font-weight: 700;
+}
+
+.student-dashboard .games-sync-pill {
+  padding: 12px 16px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 700;
+  display: grid;
+  gap: 4px;
+}
+
+.student-dashboard .games-sync-pill.synced {
+  background: #eaf4ee;
+  color: #173b30;
+}
+
+.student-dashboard .games-sync-pill.pending {
+  background: #fff6dc;
+  color: #7c5610;
+}
+
+.student-dashboard .games-sync-pill.failed {
+  background: #fdf2f2;
+  color: #9e2a2b;
+}
+
+@media (max-width: 1050px) {
+  .student-dashboard .games-stats-grid,
+  .student-dashboard .games-visual-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .student-dashboard .games-category-grid,
+  .student-dashboard .games-badges-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 700px) {
+  .student-dashboard .games-welcome-banner {
+    padding: 22px;
+  }
+
+  .student-dashboard .games-welcome-art {
+    display: none;
+  }
+
+  .student-dashboard .games-category-grid,
+  .student-dashboard .games-badges-grid,
+  .student-dashboard .games-options-grid,
+  .student-dashboard .games-match-board,
+  .student-dashboard .games-result-stats {
+    grid-template-columns: 1fr;
+  }
+
+  .student-dashboard .games-player-card {
+    padding: 18px;
+  }
+}
+
+@media (max-width: 460px) {
+  .student-dashboard .games-stats-grid,
+  .student-dashboard .games-visual-grid {
     grid-template-columns: 1fr;
   }
 }

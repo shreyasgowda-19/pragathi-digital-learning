@@ -2,7 +2,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { verifyUserAccess } from "@/lib/auth";
+import LanguageSelector from "@/components/LanguageSelector";
+import {
+  createTranslator,
+  normalizeLanguage,
+  saveUserPreferredLanguage,
+  type SupportedLanguage,
+} from "@/lib/language";
 
 const superAdminMenu = [
   "Overview",
@@ -45,13 +54,22 @@ type PlatformUser = {
 };
 
 export default function SuperAdminDashboard() {
+  const router = useRouter();
+  const [authReady, setAuthReady] = useState(false);
   const [active, setActive] = useState("Overview");
 
   const [superAdminName, setSuperAdminName] = useState("Super Admin");
   const [superAdminEmail, setSuperAdminEmail] = useState(
     "admin@pragathi.com"
   );
-  const [superAdminLanguage, setSuperAdminLanguage] = useState("English");
+  const [superAdminLanguage, setSuperAdminLanguage] =
+    useState<SupportedLanguage>("English");
+  const [languageSaving, setLanguageSaving] = useState(false);
+  const [settingsSaving, setSettingsSaving] = useState(false);
+  const [settingsStatus, setSettingsStatus] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
   const [superAdminNotifications, setSuperAdminNotifications] =
     useState(true);
 
@@ -62,6 +80,14 @@ export default function SuperAdminDashboard() {
   const [schoolRegEmail, setSchoolRegEmail] = useState("");
   const [schoolRegPhone, setSchoolRegPhone] = useState("");
 
+  const [adminRegName, setAdminRegName] = useState("");
+  const [adminRegEmail, setAdminRegEmail] = useState("");
+  const [adminRegPassword, setAdminRegPassword] = useState("");
+  const [adminRegLanguage, setAdminRegLanguage] = useState("English");
+  const [schoolRegistering, setSchoolRegistering] = useState(false);
+  const [schoolRegError, setSchoolRegError] = useState("");
+  const [schoolRegSuccess, setSchoolRegSuccess] = useState("");
+
   const [registeredSchools, setRegisteredSchools] = useState<School[]>([]);
   const [platformUsers, setPlatformUsers] = useState<PlatformUser[]>([]);
 
@@ -71,8 +97,33 @@ export default function SuperAdminDashboard() {
   >([]);
 
   // Translation helper
-  const t = (english: string, kannada: string) =>
-    superAdminLanguage === "Kannada" ? kannada : english;
+  const t = createTranslator(superAdminLanguage);
+
+  const handleLanguageChange = async (nextLang: SupportedLanguage) => {
+    const prevLang = superAdminLanguage;
+    setSuperAdminLanguage(nextLang);
+    setSettingsStatus(null);
+    setLanguageSaving(true);
+
+    const result = await saveUserPreferredLanguage(nextLang);
+    if (result.ok) {
+      setSuperAdminLanguage(result.language);
+      setSettingsStatus({
+        type: "success",
+        text:
+          result.language === "Kannada"
+            ? "ಭಾಷೆಯ ಆದ್ಯತೆಯನ್ನು ಕನ್ನಡಕ್ಕೆ ಉಳಿಸಲಾಗಿದೆ."
+            : "Preferred language saved as English.",
+      });
+    } else {
+      setSuperAdminLanguage(prevLang);
+      setSettingsStatus({
+        type: "error",
+        text: result.error,
+      });
+    }
+    setLanguageSaving(false);
+  };
 
   // Translate database status for display only
   const translateStatus = (status: string) => {
@@ -87,36 +138,56 @@ export default function SuperAdminDashboard() {
     return statusTranslations[status] || status;
   };
 
-  // Load saved language
+  // Verify Super Admin session and load profile preferences
   useEffect(() => {
-    async function loadPreferredLanguage() {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+    let activeMount = true;
 
-      if (!user) return;
+    async function verifyAccess() {
+      const access = await verifyUserAccess("Super Admin");
 
-      const { data, error } = await supabase
-        .from("profiles")
-        .select("preferred_language")
-        .eq("id", user.id)
-        .single();
+      if (!activeMount) return;
 
-      if (error) {
-        console.error("Error loading language:", error.message);
+      if (access.status === "unauthenticated") {
+        router.replace("/login");
         return;
       }
 
-      if (data?.preferred_language) {
-        setSuperAdminLanguage(data.preferred_language);
+      if (access.status === "denied") {
+        router.replace(`/login?reason=${encodeURIComponent(access.message)}`);
+        return;
       }
+
+      if (access.status === "wrong_role") {
+        router.replace(access.redirectTo);
+        return;
+      }
+
+      if (access.profile.full_name) {
+        setSuperAdminName(access.profile.full_name);
+      }
+
+      if (access.profile.email) {
+        setSuperAdminEmail(access.profile.email);
+      }
+
+      setSuperAdminLanguage(
+        normalizeLanguage(access.profile.preferred_language)
+      );
+
+      setAuthReady(true);
     }
 
-    loadPreferredLanguage();
-  }, []);
+    verifyAccess();
+
+    return () => {
+      activeMount = false;
+    };
+  }, [router]);
 
   // Load registered schools
   useEffect(() => {
+    if (!authReady) return;
+
     async function loadSchools() {
       const { data, error } = await supabase
         .from("schools")
@@ -143,10 +214,12 @@ export default function SuperAdminDashboard() {
     }
 
     loadSchools();
-  }, []);
+  }, [authReady]);
 
   // Load platform users
   useEffect(() => {
+    if (!authReady) return;
+
     async function loadPlatformUsers() {
       const { data, error } = await supabase
         .from("profiles")
@@ -162,10 +235,12 @@ export default function SuperAdminDashboard() {
     }
 
     loadPlatformUsers();
-  }, []);
+  }, [authReady]);
 
   // Load classes for school-wise reports
   useEffect(() => {
+    if (!authReady) return;
+
     async function loadSchoolClasses() {
       const { data, error } = await supabase
         .from("classes")
@@ -180,7 +255,7 @@ export default function SuperAdminDashboard() {
     }
 
     loadSchoolClasses();
-  }, []);
+  }, [authReady]);
 
   // Dashboard counts
   const totalTeachers = platformUsers.filter(
@@ -247,12 +322,27 @@ export default function SuperAdminDashboard() {
     };
   });
 
+  if (!authReady) {
+    return (
+      <main className="super-admin-layout">
+        <section className="super-admin-main">
+          <h2>
+            {t(
+              "Loading Super Admin Dashboard...",
+              "ಸೂಪರ್ ಅಡ್ಮಿನ್ ಡ್ಯಾಶ್‌ಬೋರ್ಡ್ ಲೋಡ್ ಆಗುತ್ತಿದೆ..."
+            )}
+          </h2>
+        </section>
+      </main>
+    );
+  }
+
   return (
     <main className="super-admin-layout">
       <aside className="super-admin-sidebar">
         <div className="super-admin-brand">
           <h2>PRAGATHI</h2>
-          <p>SUPER ADMIN</p>
+          <p>{t("SUPER ADMIN", "ಸೂಪರ್ ಅಡ್ಮಿನ್")}</p>
         </div>
 
         <div className="super-admin-profile">
@@ -288,7 +378,7 @@ export default function SuperAdminDashboard() {
         </nav>
 
         <div className="super-admin-sidebar-footer">
-          <p>LEARN · EXPLORE · GROW</p>
+          <p>{t("LEARN · EXPLORE · GROW", "ಕಲಿಯಿರಿ · ಅನ್ವೇಷಿಸಿ · ಬೆಳೆಯಿರಿ")}</p>
         </div>
       </aside>
 
@@ -309,8 +399,17 @@ export default function SuperAdminDashboard() {
             </p>
           </div>
 
-          <div className="super-admin-header-badge">
-            {t("Platform Administrator", "ವೇದಿಕೆ ನಿರ್ವಾಹಕರು")}
+          <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+            <LanguageSelector
+              value={superAdminLanguage}
+              disabled={languageSaving}
+              onChange={handleLanguageChange}
+              variant="light"
+              ariaLabel={t("Select language", "ಭಾಷೆಯನ್ನು ಆಯ್ಕೆಮಾಡಿ")}
+            />
+            <div className="super-admin-header-badge">
+              {t("Platform Administrator", "ವೇದಿಕೆ ನಿರ್ವಾಹಕರು")}
+            </div>
           </div>
         </header>
 
@@ -405,47 +504,119 @@ export default function SuperAdminDashboard() {
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
+                  setSchoolRegError("");
+                  setSchoolRegSuccess("");
 
-                  const { data, error } = await supabase
-                    .from("schools")
-                    .insert([
-                      {
-                        school_name: schoolRegName,
-                        school_code: schoolRegCode,
-                        address: schoolRegAddress,
-                        district: schoolRegDistrict,
-                        email: schoolRegEmail || null,
-                        phone: schoolRegPhone || null,
-                      },
-                    ])
-                    .select()
-                    .single();
-
-                  if (error) {
-                    alert(error.message);
+                  if (adminRegPassword.length < 8) {
+                    setSchoolRegError(
+                      t(
+                        "School Admin password must be at least 8 characters.",
+                        "ಶಾಲಾ ನಿರ್ವಾಹಕರ ಪಾಸ್‌ವರ್ಡ್ ಕನಿಷ್ಠ 8 ಅಕ್ಷರಗಳನ್ನು ಹೊಂದಿರಬೇಕು."
+                      )
+                    );
                     return;
                   }
 
-                  setRegisteredSchools((prev) => [
-                    {
-                      id: data.id,
-                      name: data.school_name,
-                      code: data.school_code,
-                      address: data.address,
-                      district: data.district,
-                      email: data.email || "",
-                      phone: data.phone || "",
-                      status: data.status,
-                    },
-                    ...prev,
-                  ]);
+                  setSchoolRegistering(true);
 
-                  setSchoolRegName("");
-                  setSchoolRegCode("");
-                  setSchoolRegAddress("");
-                  setSchoolRegDistrict("");
-                  setSchoolRegEmail("");
-                  setSchoolRegPhone("");
+                  try {
+                    const {
+                      data: { session },
+                      error: sessionError,
+                    } = await supabase.auth.getSession();
+
+                    if (sessionError || !session) {
+                      setSchoolRegError(
+                        t("Please log in again.", "ದಯವಿಟ್ಟು ಮತ್ತೆ ಲಾಗಿನ್ ಮಾಡಿ.")
+                      );
+                      return;
+                    }
+
+                    const response = await fetch("/api/register-school", {
+                      method: "POST",
+                      headers: {
+                        "Content-Type": "application/json",
+                        Authorization: `Bearer ${session.access_token}`,
+                      },
+                      body: JSON.stringify({
+                        schoolName: schoolRegName,
+                        schoolCode: schoolRegCode,
+                        address: schoolRegAddress,
+                        district: schoolRegDistrict,
+                        schoolEmail: schoolRegEmail,
+                        schoolPhone: schoolRegPhone,
+                        adminFullName: adminRegName,
+                        adminEmail: adminRegEmail,
+                        adminPassword: adminRegPassword,
+                        adminLanguage: adminRegLanguage,
+                      }),
+                    });
+
+                    const result = await response.json();
+
+                    if (!response.ok || !result.school) {
+                      setSchoolRegError(
+                        result.error ||
+                          t(
+                            "Unable to register school.",
+                            "ಶಾಲೆಯನ್ನು ನೋಂದಾಯಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ."
+                          )
+                      );
+                      return;
+                    }
+
+                    const savedSchool = result.school;
+
+                    setRegisteredSchools((prev) => [
+                      {
+                        id: savedSchool.id,
+                        name: savedSchool.school_name,
+                        code: savedSchool.school_code,
+                        address: savedSchool.address,
+                        district: savedSchool.district,
+                        email: savedSchool.email || "",
+                        phone: savedSchool.phone || "",
+                        status: savedSchool.status,
+                      },
+                      ...prev,
+                    ]);
+
+                    if (result.adminProfile) {
+                      setPlatformUsers((prev) => [
+                        ...prev,
+                        result.adminProfile as PlatformUser,
+                      ]);
+                    }
+
+                    setSchoolRegName("");
+                    setSchoolRegCode("");
+                    setSchoolRegAddress("");
+                    setSchoolRegDistrict("");
+                    setSchoolRegEmail("");
+                    setSchoolRegPhone("");
+                    setAdminRegName("");
+                    setAdminRegEmail("");
+                    setAdminRegPassword("");
+                    setAdminRegLanguage("English");
+
+                    setSchoolRegSuccess(
+                      superAdminLanguage === "Kannada"
+                        ? result.emailConfirmationRequired
+                          ? "ಶಾಲೆಯನ್ನು ಬಾಕಿ ಸ್ಥಿತಿಯೊಂದಿಗೆ ನೋಂದಾಯಿಸಲಾಗಿದೆ ಮತ್ತು ಶಾಲಾ ನಿರ್ವಾಹಕರ ಖಾತೆಯನ್ನು ರಚಿಸಲಾಗಿದೆ. ಅನುಮೋದನೆಯ ನಂತರ ಸೈನ್ ಇನ್ ಮಾಡುವ ಮೊದಲು ಶಾಲಾ ನಿರ್ವಾಹಕರು ತಮ್ಮ ಇಮೇಲ್ ಅನ್ನು ದೃಢೀಕರಿಸಬೇಕು."
+                          : "ಶಾಲೆ ಮತ್ತು ಆರಂಭಿಕ ಶಾಲಾ ನಿರ್ವಾಹಕರ ಖಾತೆಯನ್ನು ಬಾಕಿ ಸ್ಥಿತಿಯೊಂದಿಗೆ ಯಶಸ್ವಿಯಾಗಿ ನೋಂದಾಯಿಸಲಾಗಿದೆ."
+                        : result.message ||
+                            "School and initial School Admin registered successfully with Pending status."
+                    );
+                  } catch {
+                    setSchoolRegError(
+                      t(
+                        "Unable to register school. Please try again.",
+                        "ಶಾಲೆಯನ್ನು ನೋಂದಾಯಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."
+                      )
+                    );
+                  } finally {
+                    setSchoolRegistering(false);
+                  }
                 }}
               >
                 <div className="super-admin-register-fields">
@@ -503,8 +674,85 @@ export default function SuperAdminDashboard() {
                   </label>
                 </div>
 
-                <button type="submit">
-                  ＋ {t("Register School", "ಶಾಲೆಯನ್ನು ನೋಂದಾಯಿಸಿ")}
+                <h3 style={{ marginTop: "28px" }}>
+                  👤{" "}
+                  {t(
+                    "Initial School Admin Account",
+                    "ಆರಂಭಿಕ ಶಾಲಾ ನಿರ್ವಾಹಕರ ಖಾತೆ"
+                  )}
+                </h3>
+
+                <div className="super-admin-register-fields">
+                  <label>
+                    {t("Full Name", "ಪೂರ್ಣ ಹೆಸರು")}
+                    <input
+                      value={adminRegName}
+                      onChange={(e) => setAdminRegName(e.target.value)}
+                      placeholder={t(
+                        "Enter School Admin full name",
+                        "ಶಾಲಾ ನಿರ್ವಾಹಕರ ಪೂರ್ಣ ಹೆಸರು"
+                      )}
+                      required
+                    />
+                  </label>
+
+                  <label>
+                    {t("Email Address", "ಇಮೇಲ್ ವಿಳಾಸ")}
+                    <input
+                      type="email"
+                      value={adminRegEmail}
+                      onChange={(e) => setAdminRegEmail(e.target.value)}
+                      placeholder={t(
+                        "Enter School Admin email",
+                        "ಶಾಲಾ ನಿರ್ವಾಹಕರ ಇಮೇಲ್"
+                      )}
+                      required
+                    />
+                  </label>
+
+                  <label>
+                    {t("Initial Password", "ಆರಂಭಿಕ ಪಾಸ್‌ವರ್ಡ್")}
+                    <input
+                      type="password"
+                      value={adminRegPassword}
+                      onChange={(e) => setAdminRegPassword(e.target.value)}
+                      placeholder={t(
+                        "Minimum 8 characters",
+                        "ಕನಿಷ್ಠ 8 ಅಕ್ಷರಗಳು"
+                      )}
+                      minLength={8}
+                      required
+                    />
+                  </label>
+
+                  <label>
+                    {t("Preferred Language", "ಆದ್ಯತೆಯ ಭಾಷೆ")}
+                    <select
+                      value={adminRegLanguage}
+                      onChange={(e) => setAdminRegLanguage(e.target.value)}
+                    >
+                      <option value="English">English</option>
+                      <option value="Kannada">ಕನ್ನಡ (Kannada)</option>
+                    </select>
+                  </label>
+                </div>
+
+                {schoolRegError && (
+                  <p style={{ color: "#b33a3a", marginTop: "16px", fontWeight: 600 }}>
+                    {schoolRegError}
+                  </p>
+                )}
+
+                {schoolRegSuccess && (
+                  <p style={{ color: "#26765b", marginTop: "16px", fontWeight: 600 }}>
+                    {schoolRegSuccess}
+                  </p>
+                )}
+
+                <button type="submit" disabled={schoolRegistering}>
+                  {schoolRegistering
+                    ? t("Registering...", "ನೋಂದಾಯಿಸಲಾಗುತ್ತಿದೆ...")
+                    : `＋ ${t("Register School", "ಶಾಲೆಯನ್ನು ನೋಂದಾಯಿಸಿ")}`}
                 </button>
               </form>
             </div>
@@ -758,7 +1006,10 @@ export default function SuperAdminDashboard() {
                             type="button"
                             onClick={async () => {
                               const confirmed = window.confirm(
-                                `Cancel approval for ${school.name}?`
+                                t(
+                                  `Cancel approval for ${school.name}?`,
+                                  `${school.name} ಶಾಲೆಯ ಅನುಮೋದನೆಯನ್ನು ರದ್ದುಗೊಳಿಸಬೇಕೆ?`
+                                )
                               );
 
                               if (!confirmed) return;
@@ -1116,42 +1367,64 @@ export default function SuperAdminDashboard() {
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
+                  setSettingsStatus(null);
+                  setSettingsSaving(true);
 
-                  const {
-                    data: { user },
-                    error: userError,
-                  } = await supabase.auth.getUser();
+                  try {
+                    const {
+                      data: { user },
+                      error: userError,
+                    } = await supabase.auth.getUser();
 
-                  if (userError || !user) {
-                    alert(
-                      t("Please log in again.", "ದಯವಿಟ್ಟು ಮತ್ತೆ ಲಾಗಿನ್ ಮಾಡಿ.")
+                    if (userError || !user) {
+                      setSettingsStatus({
+                        type: "error",
+                        text: t(
+                          "Please log in again.",
+                          "ದಯವಿಟ್ಟು ಮತ್ತೆ ಲಾಗಿನ್ ಮಾಡಿ."
+                        ),
+                      });
+                      return;
+                    }
+
+                    const trimmedName = superAdminName.trim() || "Super Admin";
+
+                    const { data: updatedProfile, error } = await supabase
+                      .from("profiles")
+                      .update({
+                        full_name: trimmedName,
+                        preferred_language: superAdminLanguage,
+                      })
+                      .eq("id", user.id)
+                      .select("full_name, preferred_language")
+                      .single();
+
+                    if (error || !updatedProfile) {
+                      setSettingsStatus({
+                        type: "error",
+                        text:
+                          t(
+                            "Could not save settings: ",
+                            "ಸೆಟ್ಟಿಂಗ್‌ಗಳನ್ನು ಉಳಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ: "
+                          ) + (error?.message || ""),
+                      });
+                      return;
+                    }
+
+                    setSuperAdminName(updatedProfile.full_name || trimmedName);
+                    setSuperAdminLanguage(
+                      normalizeLanguage(updatedProfile.preferred_language)
                     );
-                    return;
+                    setSettingsStatus({
+                      type: "success",
+                      text: t(
+                        "Settings and preferred language saved successfully!",
+                        "ಸೆಟ್ಟಿಂಗ್‌ಗಳು ಮತ್ತು ಆದ್ಯತೆಯ ಭಾಷೆಯನ್ನು ಯಶಸ್ವಿಯಾಗಿ ಉಳಿಸಲಾಗಿದೆ!"
+                      ),
+                    });
+                  } finally {
+                    setSettingsSaving(false);
                   }
-
-                  const { error } = await supabase
-                    .from("profiles")
-                    .update({
-                      preferred_language: superAdminLanguage,
-                    })
-                    .eq("id", user.id);
-
-                  if (error) {
-                    alert(
-                      t(
-                        "Could not save language: ",
-                        "ಭಾಷೆಯನ್ನು ಉಳಿಸಲಾಗಲಿಲ್ಲ: "
-                      ) + error.message
-                    );
-                    return;
-                  }
-
-                  alert(
-                    t(
-                      "Preferred language saved successfully!",
-                      "ಆದ್ಯತೆಯ ಭಾಷೆಯನ್ನು ಯಶಸ್ವಿಯಾಗಿ ಉಳಿಸಲಾಗಿದೆ!"
-                    )
-                  );
                 }}
               >
                 <div className="super-admin-register-fields">
@@ -1166,24 +1439,20 @@ export default function SuperAdminDashboard() {
 
                   <label>
                     {t("Email Address", "ಇಮೇಲ್ ವಿಳಾಸ")}
-                    <input
-                      type="email"
-                      value={superAdminEmail}
-                      onChange={(e) => setSuperAdminEmail(e.target.value)}
-                      required
-                    />
+                    <input type="email" value={superAdminEmail} readOnly />
                   </label>
 
                   <label>
                     {t("Preferred Language", "ಆದ್ಯತೆಯ ಭಾಷೆ")}
                     <select
                       value={superAdminLanguage}
+                      disabled={languageSaving}
                       onChange={(e) =>
-                        setSuperAdminLanguage(e.target.value)
+                        handleLanguageChange(normalizeLanguage(e.target.value))
                       }
                     >
                       <option value="English">English</option>
-                      <option value="Kannada">ಕನ್ನಡ</option>
+                      <option value="Kannada">ಕನ್ನಡ (Kannada)</option>
                     </select>
                   </label>
 
@@ -1208,15 +1477,37 @@ export default function SuperAdminDashboard() {
                   )}
                 </label>
 
-                <button type="submit">
-                  {t("Save Settings", "ಸೆಟ್ಟಿಂಗ್‌ಗಳನ್ನು ಉಳಿಸಿ")}
+                {settingsStatus && (
+                  <p
+                    role={settingsStatus.type === "error" ? "alert" : "status"}
+                    style={{
+                      marginTop: "14px",
+                      fontWeight: 600,
+                      color:
+                        settingsStatus.type === "error"
+                          ? "#b33a3a"
+                          : "#26765b",
+                    }}
+                  >
+                    {settingsStatus.text}
+                  </p>
+                )}
+
+                <button type="submit" disabled={settingsSaving || languageSaving}>
+                  {settingsSaving
+                    ? t("Saving...", "ಉಳಿಸಲಾಗುತ್ತಿದೆ...")
+                    : t("Save Settings", "ಸೆಟ್ಟಿಂಗ್‌ಗಳನ್ನು ಉಳಿಸಿ")}
                 </button>
               </form>
             </div>
           </section>
         ) : (
           <section className="super-admin-placeholder">
-            <h2>{active}</h2>
+            <h2>
+              {superAdminLanguage === "Kannada"
+                ? translations[active] || active
+                : active}
+            </h2>
             <p>
               {t(
                 "This section will be developed in the next steps.",

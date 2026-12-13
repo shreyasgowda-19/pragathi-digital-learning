@@ -1,17 +1,41 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { createClient } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
+import { verifyUserAccess } from "@/lib/auth";
+import LanguageSelector from "@/components/LanguageSelector";
+import {
+  createTranslator,
+  normalizeLanguage,
+  saveUserPreferredLanguage,
+  type SupportedLanguage,
+} from "@/lib/language";
 
-const adminMenu = [
-  "Overview",
-  "School Profile",
-  "Manage Teachers",
-  "Manage Students",
-  "Manage Classes",
-  "Reports",
-  "Settings",
+type SchoolAdminMenuId =
+  | "Overview"
+  | "School Profile"
+  | "Manage Teachers"
+  | "Manage Students"
+  | "Manage Classes"
+  | "Reports"
+  | "Settings";
+
+const ADMIN_MENU_ITEMS: {
+  id: SchoolAdminMenuId;
+  icon: string;
+  en: string;
+  kn: string;
+}[] = [
+  { id: "Overview", icon: "◫", en: "Overview", kn: "ಅವಲೋಕನ" },
+  { id: "School Profile", icon: "🏫", en: "School Profile", kn: "ಶಾಲಾ ವಿವರ" },
+  { id: "Manage Teachers", icon: "👩‍🏫", en: "Manage Teachers", kn: "ಶಿಕ್ಷಕರ ನಿರ್ವಹಣೆ" },
+  { id: "Manage Students", icon: "🎓", en: "Manage Students", kn: "ವಿದ್ಯಾರ್ಥಿಗಳ ನಿರ್ವಹಣೆ" },
+  { id: "Manage Classes", icon: "📚", en: "Manage Classes", kn: "ತರಗತಿಗಳ ನಿರ್ವಹಣೆ" },
+  { id: "Reports", icon: "📊", en: "Reports", kn: "ವರದಿಗಳು" },
+  { id: "Settings", icon: "⚙️", en: "Settings", kn: "ಸೆಟ್ಟಿಂಗ್‌ಗಳು" },
 ];
 
 type Teacher = {
@@ -37,8 +61,10 @@ type SchoolClass = {
 };
 
 export default function SchoolAdminDashboard() {
-  const [active, setActive] = useState("Overview");
+  const router = useRouter();
+  const [active, setActive] = useState<SchoolAdminMenuId>("Overview");
   const [loading, setLoading] = useState(true);
+  const [authReady, setAuthReady] = useState(false);
   const [schoolId, setSchoolId] = useState("");
 
   // School Profile
@@ -51,8 +77,56 @@ export default function SchoolAdminDashboard() {
   // Admin Settings
   const [adminName, setAdminName] = useState("School Admin");
   const [adminEmail, setAdminEmail] = useState("");
-  const [adminLanguage, setAdminLanguage] = useState("English");
+  const [adminLanguage, setAdminLanguage] =
+    useState<SupportedLanguage>("English");
+  const [languageSaving, setLanguageSaving] = useState(false);
+  const [languageStatus, setLanguageStatus] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
   const [adminNotifications, setAdminNotifications] = useState(true);
+
+  const t = createTranslator(adminLanguage);
+
+  const getMenuLabel = (menuId: SchoolAdminMenuId) => {
+    const found = ADMIN_MENU_ITEMS.find((item) => item.id === menuId);
+    if (!found) return menuId;
+    return adminLanguage === "Kannada" ? found.kn : found.en;
+  };
+
+  const handleLanguageChange = async (nextLang: SupportedLanguage) => {
+    const prevLang = adminLanguage;
+    setAdminLanguage(nextLang);
+    setLanguageStatus(null);
+    setLanguageSaving(true);
+
+    const result = await saveUserPreferredLanguage(nextLang);
+    if (result.ok) {
+      setAdminLanguage(result.language);
+      setLanguageStatus({
+        type: "success",
+        text:
+          result.language === "Kannada"
+            ? "ಭಾಷೆಯ ಆದ್ಯತೆಯನ್ನು ಕನ್ನಡಕ್ಕೆ ಉಳಿಸಲಾಗಿದೆ."
+            : "Language preference saved as English.",
+      });
+    } else {
+      setAdminLanguage(prevLang);
+      setLanguageStatus({
+        type: "error",
+        text: result.error,
+      });
+    }
+    setLanguageSaving(false);
+  };
+
+  // Change Password
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [passwordUpdating, setPasswordUpdating] = useState(false);
+  const [passwordError, setPasswordError] = useState("");
+  const [passwordSuccess, setPasswordSuccess] = useState("");
 
   // Teachers and Students
   const [teachers, setTeachers] = useState<Teacher[]>([]);
@@ -67,7 +141,15 @@ export default function SchoolAdminDashboard() {
   const [studentEmail, setStudentEmail] = useState("");
   const [studentPassword, setStudentPassword] = useState("");
   const [studentLanguage, setStudentLanguage] = useState("English");
-  const [registering, setRegistering] = useState(false);
+  const [registeringRole, setRegisteringRole] = useState<
+    "Teacher" | "Student" | null
+  >(null);
+  const [teacherRegError, setTeacherRegError] = useState("");
+  const [teacherRegSuccess, setTeacherRegSuccess] = useState("");
+  const [studentRegError, setStudentRegError] = useState("");
+  const [studentRegSuccess, setStudentRegSuccess] = useState("");
+  const registering = registeringRole !== null;
+  const registerLockRef = useRef(false);
 
   // Classes
   const [classes, setClasses] = useState<SchoolClass[]>([]);
@@ -85,39 +167,49 @@ export default function SchoolAdminDashboard() {
   const [assignmentCount, setAssignmentCount] = useState(0);
 
   // Load dashboard data
-  const loadDashboard = async () => {
-    setLoading(true);
+  const loadDashboard = async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+    }
 
     try {
-      const {
-        data: { user },
-        error: userError,
-      } = await supabase.auth.getUser();
+      const access = await verifyUserAccess("School Admin");
 
-      if (userError || !user) {
-        alert("Please log in again.");
+      if (access.status === "unauthenticated") {
+        router.replace("/login");
         return;
       }
 
-      // Load School Admin profile
-      const { data: profile, error: profileError } = await supabase
-        .from("profiles")
-        .select("school_id, full_name, email, preferred_language")
-        .eq("id", user.id)
-        .maybeSingle();
-
-      if (profileError || !profile?.school_id) {
-        console.error(profileError);
-        alert("School Admin profile or school ID not found.");
+      if (access.status === "denied") {
+        router.replace(`/login?reason=${encodeURIComponent(access.message)}`);
         return;
       }
+
+      if (access.status === "wrong_role") {
+        router.replace(access.redirectTo);
+        return;
+      }
+
+      const { user, profile } = access;
+
+      if (!profile.school_id) {
+        alert(
+          t(
+            "School Admin profile or school ID not found.",
+            "ಶಾಲಾ ನಿರ್ವಾಹಕರ ಪ್ರೊಫೈಲ್ ಅಥವಾ ಶಾಲಾ ID ಕಂಡುಬಂದಿಲ್ಲ."
+          )
+        );
+        return;
+      }
+
+      setAuthReady(true);
 
       const currentSchoolId = profile.school_id;
       setSchoolId(currentSchoolId);
 
       setAdminName(profile.full_name || "School Admin");
       setAdminEmail(profile.email || user.email || "");
-      setAdminLanguage(profile.preferred_language || "English");
+      setAdminLanguage(normalizeLanguage(profile.preferred_language));
 
       // Load School Profile
       const { data: school, error: schoolError } = await supabase
@@ -242,7 +334,12 @@ export default function SchoolAdminDashboard() {
       }
     } catch (error) {
       console.error("Dashboard loading error:", error);
-      alert("Unable to load dashboard data.");
+      alert(
+        t(
+          "Unable to load dashboard data.",
+          "ಡ್ಯಾಶ್‌ಬೋರ್ಡ್ ಡೇಟಾವನ್ನು ಲೋಡ್ ಮಾಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ."
+        )
+      );
     } finally {
       setLoading(false);
     }
@@ -259,7 +356,7 @@ export default function SchoolAdminDashboard() {
     e.preventDefault();
 
     if (!schoolId) {
-      alert("School ID not found.");
+      alert(t("School ID not found.", "ಶಾಲಾ ID ಕಂಡುಬಂದಿಲ್ಲ."));
       return;
     }
 
@@ -278,7 +375,12 @@ export default function SchoolAdminDashboard() {
       return;
     }
 
-    alert("School profile updated successfully!");
+    alert(
+      t(
+        "School profile updated successfully!",
+        "ಶಾಲಾ ವಿವರಗಳನ್ನು ಯಶಸ್ವಿಯಾಗಿ ನವೀಕರಿಸಲಾಗಿದೆ!"
+      )
+    );
   };
 
   // Register Teacher or Student
@@ -291,7 +393,62 @@ export default function SchoolAdminDashboard() {
     language: string
   ) => {
     e.preventDefault();
-    setRegistering(true);
+
+    // Synchronous lock prevents duplicate requests from rapid clicks or Enter presses
+    // before React commits the disabled button state.
+    if (registerLockRef.current || registeringRole !== null) {
+      return;
+    }
+
+    const setRegError =
+      role === "Teacher" ? setTeacherRegError : setStudentRegError;
+    const setRegSuccess =
+      role === "Teacher" ? setTeacherRegSuccess : setStudentRegSuccess;
+
+    setRegError("");
+    setRegSuccess("");
+
+    const trimmedName = fullName.trim();
+    const trimmedEmail = email.trim().toLowerCase();
+    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+    if (!trimmedName) {
+      setRegError(
+        role === "Teacher"
+          ? t(
+              "Please enter the teacher's full name.",
+              "ದಯವಿಟ್ಟು ಶಿಕ್ಷಕರ ಪೂರ್ಣ ಹೆಸರನ್ನು ನಮೂದಿಸಿ."
+            )
+          : t(
+              "Please enter the student's full name.",
+              "ದಯವಿಟ್ಟು ವಿದ್ಯಾರ್ಥಿಯ ಪೂರ್ಣ ಹೆಸರನ್ನು ನಮೂದಿಸಿ."
+            )
+      );
+      return;
+    }
+
+    if (!trimmedEmail || !emailPattern.test(trimmedEmail)) {
+      setRegError(
+        t(
+          "Please enter a valid email address.",
+          "ದಯವಿಟ್ಟು ಮಾನ್ಯವಾದ ಇಮೇಲ್ ವಿಳಾಸವನ್ನು ನಮೂದಿಸಿ."
+        )
+      );
+      return;
+    }
+
+    if (password.length < 8) {
+      setRegError(
+        t(
+          "Password must be at least 8 characters long.",
+          "ಪಾಸ್‌ವರ್ಡ್ ಕನಿಷ್ಠ 8 ಅಕ್ಷರಗಳನ್ನು ಹೊಂದಿರಬೇಕು."
+        )
+      );
+      return;
+    }
+
+    registerLockRef.current = true;
+    setRegisteringRole(role);
 
     try {
       const {
@@ -300,7 +457,12 @@ export default function SchoolAdminDashboard() {
       } = await supabase.auth.getSession();
 
       if (sessionError || !session) {
-        alert("Please log in again.");
+        setRegError(
+          t(
+            "Your session has expired. Please log in again.",
+            "ನಿಮ್ಮ ಸೆಷನ್ ಅವಧಿ ಮೀರಿದೆ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಲಾಗಿನ್ ಮಾಡಿ."
+          )
+        );
         return;
       }
 
@@ -311,22 +473,65 @@ export default function SchoolAdminDashboard() {
           Authorization: `Bearer ${session.access_token}`,
         },
         body: JSON.stringify({
-          fullName,
-          email,
+          fullName: trimmedName,
+          email: trimmedEmail,
           password,
           role,
           language,
         }),
       });
 
-      const result = await response.json();
+      const result = (await response.json().catch(() => null)) as {
+        error?: string;
+        code?: string;
+        rateLimitType?: "email" | "requests";
+        retryAfterSeconds?: number;
+        message?: string;
+        emailConfirmationRequired?: boolean;
+      } | null;
 
       if (!response.ok) {
-        alert(result.error || "Account creation failed.");
+        if (
+          response.status === 429 ||
+          result?.code === "EMAIL_RATE_LIMIT" ||
+          result?.code === "REQUEST_RATE_LIMIT"
+        ) {
+          const retryHint =
+            typeof result?.retryAfterSeconds === "number" &&
+            result.retryAfterSeconds > 0
+              ? t(
+                  ` (Retry suggested after about ${result.retryAfterSeconds}s.)`,
+                  ` (ಸುಮಾರು ${result.retryAfterSeconds} ಸೆಕೆಂಡುಗಳ ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.)`
+                )
+              : "";
+
+          if (
+            result?.code === "EMAIL_RATE_LIMIT" ||
+            result?.rateLimitType === "email"
+          ) {
+            setRegError(
+              t(
+                "Supabase email-send quota exceeded. Please wait for the quota to reset or review your Supabase Auth SMTP configuration before creating more accounts.",
+                "Supabase ಇಮೇಲ್ ಕಳುಹಿಸುವ ಮಿತಿ (quota) ಮೀರಿದೆ. ದಯವಿಟ್ಟು ಮಿತಿ ಮರುಹೊಂದಿಸುವವರೆಗೆ ಕಾಯಿರಿ ಅಥವಾ ಇನ್ನಷ್ಟು ಖಾತೆಗಳನ್ನು ರಚಿಸುವ ಮೊದಲು ನಿಮ್ಮ Supabase Auth SMTP ಸೆಟ್ಟಿಂಗ್‌ಗಳನ್ನು ಪರಿಶೀಲಿಸಿ."
+              ) + retryHint
+            );
+          } else {
+            setRegError(
+              t(
+                "Too many registration requests were sent in a short time. Please wait a moment before trying again.",
+                "ಕಡಿಮೆ ಅವಧಿಯಲ್ಲಿ ಹಲವು ನೋಂದಣಿ ವಿನಂತಿಗಳನ್ನು ಕಳುಹಿಸಲಾಗಿದೆ. ದಯವಿಟ್ಟು ಸ್ವಲ್ಪ ಸಮಯ ಕಾದು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."
+              ) + retryHint
+            );
+          }
+          return;
+        }
+
+        setRegError(
+          result?.error ||
+            t("Account creation failed.", "ಖಾತೆ ರಚನೆ ವಿಫಲವಾಗಿದೆ.")
+        );
         return;
       }
-
-      alert(`${role} account created successfully!`);
 
       if (role === "Teacher") {
         setTeacherName("");
@@ -339,12 +544,31 @@ export default function SchoolAdminDashboard() {
         setStudentLanguage("English");
       }
 
-      await loadDashboard();
+      const roleLabelKn = role === "Teacher" ? "ಶಿಕ್ಷಕರ" : "ವಿದ್ಯಾರ್ಥಿ";
+      const successMessage =
+        adminLanguage === "Kannada"
+          ? result?.emailConfirmationRequired
+            ? `${roleLabelKn} ಖಾತೆಯನ್ನು ರಚಿಸಲಾಗಿದೆ ಮತ್ತು ನಿಮ್ಮ ಶಾಲೆಗೆ ಲಿಂಕ್ ಮಾಡಲಾಗಿದೆ. ಸೈನ್ ಇನ್ ಮಾಡುವ ಮೊದಲು ಬಳಕೆದಾರರು ತಮ್ಮ ಇಮೇಲ್ ವಿಳಾಸವನ್ನು ದೃಢೀಕರಿಸಬೇಕು.`
+            : `${roleLabelKn} ಖಾತೆಯನ್ನು ಯಶಸ್ವಿಯಾಗಿ ರಚಿಸಲಾಗಿದೆ ಮತ್ತು ನಿಮ್ಮ ಶಾಲೆಗೆ ಲಿಂಕ್ ಮಾಡಲಾಗಿದೆ.`
+          : result?.emailConfirmationRequired
+            ? result?.message ||
+              `${role} account created and linked to your school. The user must confirm their email address before signing in.`
+            : result?.message ||
+              `${role} account created and linked to your school successfully.`;
+
+      setRegSuccess(successMessage);
+      await loadDashboard(true);
     } catch (error) {
       console.error("Registration error:", error);
-      alert("Unable to register account. Please try again.");
+      setRegError(
+        t(
+          "Unable to register account. Please try again.",
+          "ಖಾತೆಯನ್ನು ನೋಂದಾಯಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."
+        )
+      );
     } finally {
-      setRegistering(false);
+      registerLockRef.current = false;
+      setRegisteringRole(null);
     }
   };
 
@@ -355,7 +579,12 @@ export default function SchoolAdminDashboard() {
     e.preventDefault();
 
     if (!schoolId) {
-      alert("School ID not found. Please log in again.");
+      alert(
+        t(
+          "School ID not found. Please log in again.",
+          "ಶಾಲಾ ID ಕಂಡುಬಂದಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಲಾಗಿನ್ ಮಾಡಿ."
+        )
+      );
       return;
     }
 
@@ -372,22 +601,35 @@ export default function SchoolAdminDashboard() {
 
     if (error) {
       console.error("Supabase class insert error:", error);
-      alert("Class could not be saved: " + error.message);
+      alert(
+        t("Class could not be saved: ", "ತರಗತಿಯನ್ನು ಉಳಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ: ") +
+          error.message
+      );
       return;
     }
 
     if (!data) {
-      alert("Supabase did not return a saved class record.");
+      alert(
+        t(
+          "Supabase did not return a saved class record.",
+          "ಉಳಿಸಿದ ತರಗತಿ ದಾಖಲೆಯು ಹಿಂತಿರುಗಲಿಲ್ಲ."
+        )
+      );
       return;
     }
 
-    alert("Class saved successfully in Supabase!");
+    alert(
+      t(
+        "Class saved successfully in Supabase!",
+        "ತರಗತಿಯನ್ನು ಯಶಸ್ವಿಯಾಗಿ ಉಳಿಸಲಾಗಿದೆ!"
+      )
+    );
 
     setNewClassName("Class 1");
     setNewClassSection("A");
     setNewClassTeacher("");
 
-    await loadDashboard();
+    await loadDashboard(true);
   };
 
   // Assign a student to a class
@@ -395,12 +637,22 @@ export default function SchoolAdminDashboard() {
     const selectedClassId = assignedClassByStudent[studentId];
 
     if (!selectedClassId) {
-      alert("Please select a class first.");
+      alert(
+        t(
+          "Please select a class first.",
+          "ದಯವಿಟ್ಟು ಮೊದಲು ತರಗತಿಯನ್ನು ಆಯ್ಕೆಮಾಡಿ."
+        )
+      );
       return;
     }
 
     if (!schoolId) {
-      alert("School ID not found. Please log in again.");
+      alert(
+        t(
+          "School ID not found. Please log in again.",
+          "ಶಾಲಾ ID ಕಂಡುಬಂದಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಲಾಗಿನ್ ಮಾಡಿ."
+        )
+      );
       return;
     }
 
@@ -409,7 +661,12 @@ export default function SchoolAdminDashboard() {
     );
 
     if (!selectedClass) {
-      alert("Selected class is not available.");
+      alert(
+        t(
+          "Selected class is not available.",
+          "ಆಯ್ಕೆಮಾಡಿದ ತರಗತಿ ಲಭ್ಯವಿಲ್ಲ."
+        )
+      );
       return;
     }
 
@@ -424,7 +681,10 @@ export default function SchoolAdminDashboard() {
         .eq("school_id", schoolId);
 
       if (deleteError) {
-        alert("Unable to update assignment: " + deleteError.message);
+        alert(
+          t("Unable to update assignment: ", "ನಿಯೋಜನೆಯನ್ನು ನವೀಕರಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ: ") +
+            deleteError.message
+        );
         return;
       }
 
@@ -438,15 +698,28 @@ export default function SchoolAdminDashboard() {
         });
 
       if (insertError) {
-        alert("Unable to assign class: " + insertError.message);
+        alert(
+          t("Unable to assign class: ", "ತರಗತಿಯನ್ನು ನಿಯೋಜಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ: ") +
+            insertError.message
+        );
         return;
       }
 
-      alert("Student assigned to class successfully!");
-      await loadDashboard();
+      alert(
+        t(
+          "Student assigned to class successfully!",
+          "ವಿದ್ಯಾರ್ಥಿಯನ್ನು ತರಗತಿಗೆ ಯಶಸ್ವಿಯಾಗಿ ನಿಯೋಜಿಸಲಾಗಿದೆ!"
+        )
+      );
+      await loadDashboard(true);
     } catch (error) {
       console.error("Student assignment error:", error);
-      alert("Unable to assign student. Please try again.");
+      alert(
+        t(
+          "Unable to assign student. Please try again.",
+          "ವಿದ್ಯಾರ್ಥಿಯನ್ನು ನಿಯೋಜಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."
+        )
+      );
     } finally {
       setAssigningStudentId(null);
     }
@@ -457,36 +730,159 @@ export default function SchoolAdminDashboard() {
     e: React.FormEvent<HTMLFormElement>
   ) => {
     e.preventDefault();
-
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
-    if (!user) {
-      alert("Please log in again.");
-      return;
-    }
-
-    const { error } = await supabase
-      .from("profiles")
-      .update({
-        preferred_language: adminLanguage,
-      })
-      .eq("id", user.id);
-
-    if (error) {
-      alert(error.message);
-      return;
-    }
-
-    alert("Language preference saved successfully!");
+    await handleLanguageChange(adminLanguage);
   };
 
-  if (loading) {
+  // Change School Admin password
+  const handleChangePassword = async (
+    e: React.FormEvent<HTMLFormElement>
+  ) => {
+    e.preventDefault();
+    setPasswordError("");
+    setPasswordSuccess("");
+
+    if (!currentPassword || !newPassword || !confirmNewPassword) {
+      setPasswordError(
+        t(
+          "Please complete all password fields.",
+          "ದಯವಿಟ್ಟು ಎಲ್ಲಾ ಪಾಸ್‌ವರ್ಡ್ ಕ್ಷೇತ್ರಗಳನ್ನು ಭರ್ತಿ ಮಾಡಿ."
+        )
+      );
+      return;
+    }
+
+    if (newPassword.length < 8) {
+      setPasswordError(
+        t(
+          "New password must be at least 8 characters long.",
+          "ಹೊಸ ಪಾಸ್‌ವರ್ಡ್ ಕನಿಷ್ಠ 8 ಅಕ್ಷರಗಳನ್ನು ಹೊಂದಿರಬೇಕು."
+        )
+      );
+      return;
+    }
+
+    if (newPassword !== confirmNewPassword) {
+      setPasswordError(
+        t(
+          "New password and confirm password do not match.",
+          "ಹೊಸ ಪಾಸ್‌ವರ್ಡ್ ಮತ್ತು ದೃಢೀಕರಣ ಪಾಸ್‌ವರ್ಡ್ ಹೊಂದಿಕೆಯಾಗುತ್ತಿಲ್ಲ."
+        )
+      );
+      return;
+    }
+
+    if (newPassword === currentPassword) {
+      setPasswordError(
+        t(
+          "New password must be different from your current password.",
+          "ಹೊಸ ಪಾಸ್‌ವರ್ಡ್ ನಿಮ್ಮ ಪ್ರಸ್ತುತ ಪಾಸ್‌ವರ್ಡ್‌ಗಿಂತ ಭಿನ್ನವಾಗಿರಬೇಕು."
+        )
+      );
+      return;
+    }
+
+    setPasswordUpdating(true);
+
+    try {
+      const {
+        data: { user },
+        error: userError,
+      } = await supabase.auth.getUser();
+
+      const emailToVerify = user?.email || adminEmail;
+
+      if (userError || !user || !emailToVerify) {
+        setPasswordError(
+          t(
+            "Your session has expired. Please log in again.",
+            "ನಿಮ್ಮ ಸೆಷನ್ ಅವಧಿ ಮೀರಿದೆ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಲಾಗಿನ್ ಮಾಡಿ."
+          )
+        );
+        return;
+      }
+
+      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+
+      if (!supabaseUrl || !supabaseKey) {
+        setPasswordError(
+          t(
+            "Supabase configuration is missing.",
+            "Supabase ಕಾನ್ಫಿಗರೇಶನ್ ಲಭ್ಯವಿಲ್ಲ."
+          )
+        );
+        return;
+      }
+
+      // Verify current password without overwriting the active browser session.
+      const verifyClient = createClient(supabaseUrl, supabaseKey, {
+        auth: {
+          autoRefreshToken: false,
+          persistSession: false,
+        },
+      });
+
+      const { error: verifyError } = await verifyClient.auth.signInWithPassword({
+        email: emailToVerify,
+        password: currentPassword,
+      });
+
+      if (verifyError) {
+        setPasswordError(
+          t(
+            "Current password is incorrect.",
+            "ಪ್ರಸ್ತುತ ಪಾಸ್‌ವರ್ಡ್ ತಪ್ಪಾಗಿದೆ."
+          )
+        );
+        return;
+      }
+
+      const { error: updateError } = await supabase.auth.updateUser({
+        password: newPassword,
+      });
+
+      if (updateError) {
+        setPasswordError(
+          updateError.message ||
+            t(
+              "Unable to update your password.",
+              "ನಿಮ್ಮ ಪಾಸ್‌ವರ್ಡ್ ಅನ್ನು ನವೀಕರಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ."
+            )
+        );
+        return;
+      }
+
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmNewPassword("");
+      setPasswordSuccess(
+        t(
+          "Password updated successfully!",
+          "ಪಾಸ್‌ವರ್ಡ್ ಅನ್ನು ಯಶಸ್ವಿಯಾಗಿ ನವೀಕರಿಸಲಾಗಿದೆ!"
+        )
+      );
+    } catch {
+      setPasswordError(
+        t(
+          "Unable to update your password. Please try again.",
+          "ನಿಮ್ಮ ಪಾಸ್‌ವರ್ಡ್ ಅನ್ನು ನವೀಕರಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."
+        )
+      );
+    } finally {
+      setPasswordUpdating(false);
+    }
+  };
+
+  if (loading || !authReady) {
     return (
       <main className="school-admin-layout">
         <section className="school-admin-main">
-          <h2>Loading School Admin Dashboard...</h2>
+          <h2>
+            {t(
+              "Loading School Admin Dashboard...",
+              "ಶಾಲಾ ನಿರ್ವಾಹಕರ ಡ್ಯಾಶ್‌ಬೋರ್ಡ್ ಲೋಡ್ ಆಗುತ್ತಿದೆ..."
+            )}
+          </h2>
         </section>
       </main>
     );
@@ -497,50 +893,58 @@ export default function SchoolAdminDashboard() {
       <aside className="school-admin-sidebar">
         <div className="school-admin-brand">
           <h2>PRAGATHI</h2>
-          <p>SCHOOL ADMIN</p>
+          <p>{t("SCHOOL ADMIN", "ಶಾಲಾ ನಿರ್ವಾಹಕರು")}</p>
         </div>
 
         <div className="school-admin-profile">
           <div className="school-admin-avatar">SA</div>
           <div>
             <h3>{adminName}</h3>
-            <p>Administrator</p>
+            <p>{t("Administrator", "ನಿರ್ವಾಹಕರು")}</p>
           </div>
         </div>
 
         <nav className="school-admin-nav">
-          {adminMenu.map((item) => (
+          {ADMIN_MENU_ITEMS.map((item) => (
             <button
-              key={item}
-              className={active === item ? "active" : ""}
-              onClick={() => setActive(item)}
+              key={item.id}
+              className={active === item.id ? "active" : ""}
+              onClick={() => setActive(item.id)}
             >
-              {item === "Overview" && "◫"}
-              {item === "School Profile" && "🏫"}
-              {item === "Manage Teachers" && "👩‍🏫"}
-              {item === "Manage Students" && "🎓"}
-              {item === "Manage Classes" && "📚"}
-              {item === "Reports" && "📊"}
-              {item === "Settings" && "⚙️"}
-              <span>{item}</span>
+              {item.icon}
+              <span>{adminLanguage === "Kannada" ? item.kn : item.en}</span>
             </button>
           ))}
         </nav>
 
         <div className="school-admin-sidebar-footer">
-          <p>LEARN · EXPLORE · GROW</p>
+          <p>{t("LEARN · EXPLORE · GROW", "ಕಲಿಯಿರಿ · ಅನ್ವೇಷಿಸಿ · ಬೆಳೆಯಿರಿ")}</p>
         </div>
       </aside>
 
       <section className="school-admin-main">
         <header className="school-admin-header">
           <div>
-            <h2>{active}</h2>
-            <p>Welcome to your school management workspace.</p>
+            <h2>{getMenuLabel(active)}</h2>
+            <p>
+              {t(
+                "Welcome to your school management workspace.",
+                "ನಿಮ್ಮ ಶಾಲಾ ನಿರ್ವಹಣಾ ಕಾರ್ಯಕ್ಷೇತ್ರಕ್ಕೆ ಸ್ವಾಗತ."
+              )}
+            </p>
           </div>
 
-          <div className="school-admin-header-badge">
-            School Administrator
+          <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+            <LanguageSelector
+              value={adminLanguage}
+              disabled={languageSaving}
+              onChange={handleLanguageChange}
+              variant="light"
+              ariaLabel={t("Select language", "ಭಾಷೆಯನ್ನು ಆಯ್ಕೆಮಾಡಿ")}
+            />
+            <div className="school-admin-header-badge">
+              {t("School Administrator", "ಶಾಲಾ ನಿರ್ವಾಹಕರು")}
+            </div>
           </div>
         </header>
 
@@ -548,36 +952,40 @@ export default function SchoolAdminDashboard() {
         {active === "Overview" ? (
           <section className="school-admin-content">
             <div className="school-admin-welcome">
-              <span>SCHOOL MANAGEMENT</span>
-              <h1>Welcome, {adminName}!</h1>
+              <span>{t("SCHOOL MANAGEMENT", "ಶಾಲಾ ನಿರ್ವಹಣೆ")}</span>
+              <h1>
+                {t(`Welcome, ${adminName}!`, `ಸ್ವಾಗತ, ${adminName}!`)}
+              </h1>
               <p>
-                Manage your school, teachers, students and academic
-                activities from one place.
+                {t(
+                  "Manage your school, teachers, students and academic activities from one place.",
+                  "ನಿಮ್ಮ ಶಾಲೆ, ಶಿಕ್ಷಕರು, ವಿದ್ಯಾರ್ಥಿಗಳು ಮತ್ತು ಶೈಕ್ಷಣಿಕ ಚಟುವಟಿಕೆಗಳನ್ನು ಒಂದೇ ಸ್ಥಳದಿಂದ ನಿರ್ವಹಿಸಿ."
+                )}
               </p>
             </div>
 
             <div className="school-admin-stats">
               <article>
                 <span>🏫</span>
-                <p>Total Classes</p>
+                <p>{t("Total Classes", "ಒಟ್ಟು ತರಗತಿಗಳು")}</p>
                 <h2>{classes.length}</h2>
               </article>
 
               <article>
                 <span>👩‍🏫</span>
-                <p>Total Teachers</p>
+                <p>{t("Total Teachers", "ಒಟ್ಟು ಶಿಕ್ಷಕರು")}</p>
                 <h2>{teachers.length}</h2>
               </article>
 
               <article>
                 <span>🎓</span>
-                <p>Total Students</p>
+                <p>{t("Total Students", "ಒಟ್ಟು ವಿದ್ಯಾರ್ಥಿಗಳು")}</p>
                 <h2>{students.length}</h2>
               </article>
 
               <article>
                 <span>📝</span>
-                <p>Total Assignments</p>
+                <p>{t("Total Assignments", "ಒಟ್ಟು ಕಾರ್ಯಗಳು")}</p>
                 <h2>{assignmentCount}</h2>
               </article>
             </div>
@@ -586,20 +994,23 @@ export default function SchoolAdminDashboard() {
           /* SCHOOL PROFILE */
           <section className="school-admin-profile-page">
             <div className="school-admin-section-heading">
-              <span>SCHOOL INFORMATION</span>
-              <h1>School Profile</h1>
+              <span>{t("SCHOOL INFORMATION", "ಶಾಲಾ ಮಾಹಿತಿ")}</span>
+              <h1>{t("School Profile", "ಶಾಲಾ ವಿವರ")}</h1>
               <p>
-                View and update your school's basic information.
+                {t(
+                  "View and update your school's basic information.",
+                  "ನಿಮ್ಮ ಶಾಲೆಯ ಮೂಲ ಮಾಹಿತಿಯನ್ನು ವೀಕ್ಷಿಸಿ ಮತ್ತು ನವೀಕರಿಸಿ."
+                )}
               </p>
             </div>
 
             <div className="school-admin-profile-form">
-              <h3>🏫 School Details</h3>
+              <h3>🏫 {t("School Details", "ಶಾಲೆಯ ವಿವರಗಳು")}</h3>
 
               <form onSubmit={saveSchoolProfile}>
                 <div className="school-admin-profile-fields">
                   <label>
-                    School Name
+                    {t("School Name", "ಶಾಲೆಯ ಹೆಸರು")}
                     <input
                       value={schoolName}
                       onChange={(e) => setSchoolName(e.target.value)}
@@ -608,12 +1019,12 @@ export default function SchoolAdminDashboard() {
                   </label>
 
                   <label>
-                    School Code
+                    {t("School Code", "ಶಾಲೆಯ ಕೋಡ್")}
                     <input value={schoolCode} readOnly />
                   </label>
 
                   <label>
-                    School Address
+                    {t("School Address", "ಶಾಲೆಯ ವಿಳಾಸ")}
                     <input
                       value={schoolAddress}
                       onChange={(e) => setSchoolAddress(e.target.value)}
@@ -622,7 +1033,7 @@ export default function SchoolAdminDashboard() {
                   </label>
 
                   <label>
-                    Phone Number
+                    {t("Phone Number", "ದೂರವಾಣಿ ಸಂಖ್ಯೆ")}
                     <input
                       value={schoolPhone}
                       onChange={(e) => setSchoolPhone(e.target.value)}
@@ -630,7 +1041,7 @@ export default function SchoolAdminDashboard() {
                   </label>
 
                   <label>
-                    Email Address
+                    {t("Email Address", "ಇಮೇಲ್ ವಿಳಾಸ")}
                     <input
                       type="email"
                       value={schoolEmail}
@@ -639,7 +1050,9 @@ export default function SchoolAdminDashboard() {
                   </label>
                 </div>
 
-                <button type="submit">Save School Profile</button>
+                <button type="submit">
+                  {t("Save School Profile", "ಶಾಲಾ ವಿವರ ಉಳಿಸಿ")}
+                </button>
               </form>
             </div>
           </section>
@@ -647,17 +1060,27 @@ export default function SchoolAdminDashboard() {
           /* MANAGE TEACHERS */
           <section className="school-admin-manage-page">
             <div className="school-admin-section-heading">
-              <span>STAFF MANAGEMENT</span>
-              <h1>Manage Teachers</h1>
-              <p>View teachers registered under your school.</p>
+              <span>{t("STAFF MANAGEMENT", "ಸಿಬ್ಬಂದಿ ನಿರ್ವಹಣೆ")}</span>
+              <h1>{t("Manage Teachers", "ಶಿಕ್ಷಕರ ನಿರ್ವಹಣೆ")}</h1>
+              <p>
+                {t(
+                  "View teachers registered under your school.",
+                  "ನಿಮ್ಮ ಶಾಲೆಯ ಅಡಿಯಲ್ಲಿ ನೋಂದಾಯಿಸಲಾದ ಶಿಕ್ಷಕರನ್ನು ವೀಕ್ಷಿಸಿ."
+                )}
+              </p>
             </div>
 
             <div className="school-admin-teacher-list">
-              <h3>Teacher Directory ({teachers.length})</h3>
+              <h3>
+                {t("Teacher Directory", "ಶಿಕ್ಷಕರ ಪಟ್ಟಿ")} ({teachers.length})
+              </h3>
 
               {teachers.length === 0 ? (
                 <p className="school-admin-empty">
-                  No teacher accounts are registered under this school yet.
+                  {t(
+                    "No teacher accounts are registered under this school yet.",
+                    "ಈ ಶಾಲೆಯ ಅಡಿಯಲ್ಲಿ ಇನ್ನೂ ಯಾವುದೇ ಶಿಕ್ಷಕರ ಖಾತೆಗಳನ್ನು ನೋಂದಾಯಿಸಲಾಗಿಲ್ಲ."
+                  )}
                 </p>
               ) : (
                 <div className="school-admin-teacher-grid">
@@ -670,8 +1093,8 @@ export default function SchoolAdminDashboard() {
                       <p>{teacher.email}</p>
                       <span>
                         {teacher.isActive
-                          ? "Active Account"
-                          : "Inactive Account"}
+                          ? t("Active Account", "ಸಕ್ರಿಯ ಖಾತೆ")
+                          : t("Inactive Account", "ನಿಷ್ಕ್ರಿಯ ಖಾತೆ")}
                       </span>
                     </article>
                   ))}
@@ -680,9 +1103,10 @@ export default function SchoolAdminDashboard() {
             </div>
 
             <div className="school-admin-teacher-form">
-              <h3>＋ Create Teacher Account</h3>
+              <h3>＋ {t("Create Teacher Account", "ಶಿಕ್ಷಕರ ಖಾತೆ ರಚಿಸಿ")}</h3>
 
               <form
+                noValidate
                 onSubmit={(e) =>
                   registerUser(
                     e,
@@ -696,41 +1120,64 @@ export default function SchoolAdminDashboard() {
               >
                 <div className="school-admin-teacher-fields">
                   <label>
-                    Teacher Name
+                    {t("Teacher Name", "ಶಿಕ್ಷಕರ ಹೆಸರು")}
                     <input
                       value={teacherName}
                       onChange={(e) => setTeacherName(e.target.value)}
-                      placeholder="Enter teacher name"
+                      placeholder={t(
+                        "Enter teacher name",
+                        "ಶಿಕ್ಷಕರ ಹೆಸರನ್ನು ನಮೂದಿಸಿ"
+                      )}
                       required
                     />
                   </label>
 
                   <label>
-                    Email Address
+                    {t("Email Address", "ಇಮೇಲ್ ವಿಳಾಸ")}
                     <input
                       type="email"
                       value={teacherEmail}
                       onChange={(e) => setTeacherEmail(e.target.value)}
-                      placeholder="Enter email"
+                      placeholder={t("Enter email", "ಇಮೇಲ್ ನಮೂದಿಸಿ")}
                       required
                     />
                   </label>
 
                   <label>
-                    Initial Password
+                    {t("Initial Password", "ಆರಂಭಿಕ ಪಾಸ್‌ವರ್ಡ್")}
                     <input
                       type="password"
                       value={teacherPassword}
                       onChange={(e) => setTeacherPassword(e.target.value)}
-                      placeholder="Minimum 8 characters"
+                      placeholder={t("Minimum 8 characters", "ಕನಿಷ್ಠ 8 ಅಕ್ಷರಗಳು")}
                       minLength={8}
                       required
                     />
                   </label>
                 </div>
 
+                {teacherRegError && (
+                  <p
+                    role="alert"
+                    style={{ color: "#b33a3a", marginTop: "14px", fontWeight: 600 }}
+                  >
+                    {teacherRegError}
+                  </p>
+                )}
+
+                {teacherRegSuccess && (
+                  <p
+                    role="status"
+                    style={{ color: "#26765b", marginTop: "14px", fontWeight: 600 }}
+                  >
+                    {teacherRegSuccess}
+                  </p>
+                )}
+
                 <button type="submit" disabled={registering}>
-                  {registering ? "Creating..." : "＋ Create Teacher"}
+                  {registeringRole === "Teacher"
+                    ? t("Creating...", "ರಚಿಸಲಾಗುತ್ತಿದೆ...")
+                    : `＋ ${t("Create Teacher", "ಶಿಕ್ಷಕರನ್ನು ರಚಿಸಿ")}`}
                 </button>
               </form>
             </div>
@@ -739,19 +1186,27 @@ export default function SchoolAdminDashboard() {
           /* MANAGE STUDENTS */
           <section className="school-admin-manage-page">
             <div className="school-admin-section-heading">
-              <span>STUDENT MANAGEMENT</span>
-              <h1>Manage Students</h1>
+              <span>{t("STUDENT MANAGEMENT", "ವಿದ್ಯಾರ್ಥಿ ನಿರ್ವಹಣೆ")}</span>
+              <h1>{t("Manage Students", "ವಿದ್ಯಾರ್ಥಿಗಳ ನಿರ್ವಹಣೆ")}</h1>
               <p>
-                View student accounts and assign them to their classes.
+                {t(
+                  "View student accounts and assign them to their classes.",
+                  "ವಿದ್ಯಾರ್ಥಿ ಖಾತೆಗಳನ್ನು ವೀಕ್ಷಿಸಿ ಮತ್ತು ಅವರಿಗೆ ತರಗತಿಗಳನ್ನು ನಿಯೋಜಿಸಿ."
+                )}
               </p>
             </div>
 
             <div className="school-admin-teacher-list">
-              <h3>Student Directory ({students.length})</h3>
+              <h3>
+                {t("Student Directory", "ವಿದ್ಯಾರ್ಥಿಗಳ ಪಟ್ಟಿ")} ({students.length})
+              </h3>
 
               {students.length === 0 ? (
                 <p className="school-admin-empty">
-                  No student accounts are registered under this school yet.
+                  {t(
+                    "No student accounts are registered under this school yet.",
+                    "ಈ ಶಾಲೆಯ ಅಡಿಯಲ್ಲಿ ಇನ್ನೂ ಯಾವುದೇ ವಿದ್ಯಾರ್ಥಿ ಖಾತೆಗಳನ್ನು ನೋಂದಾಯಿಸಲಾಗಿಲ್ಲ."
+                  )}
                 </p>
               ) : (
                 <div className="school-admin-teacher-grid">
@@ -772,13 +1227,13 @@ export default function SchoolAdminDashboard() {
 
                         <span>
                           {student.isActive
-                            ? "Active Account"
-                            : "Inactive Account"}
+                            ? t("Active Account", "ಸಕ್ರಿಯ ಖಾತೆ")
+                            : t("Inactive Account", "ನಿಷ್ಕ್ರಿಯ ಖಾತೆ")}
                         </span>
 
                         <div style={{ marginTop: "15px" }}>
                           <label>
-                            Assign Class
+                            {t("Assign Class", "ತರಗತಿ ನಿಯೋಜಿಸಿ")}
                             <select
                               value={
                                 assignedClassByStudent[student.id] || ""
@@ -796,14 +1251,16 @@ export default function SchoolAdminDashboard() {
                                 borderRadius: "8px",
                               }}
                             >
-                              <option value="">Select a class</option>
+                              <option value="">
+                                {t("Select a class", "ತರಗತಿಯನ್ನು ಆಯ್ಕೆಮಾಡಿ")}
+                              </option>
 
                               {classes.map((schoolClass) => (
                                 <option
                                   key={schoolClass.id}
                                   value={schoolClass.id}
                                 >
-                                  {schoolClass.name} - Section{" "}
+                                  {schoolClass.name} - {t("Section", "ವಿಭಾಗ")}{" "}
                                   {schoolClass.section}
                                 </option>
                               ))}
@@ -811,10 +1268,10 @@ export default function SchoolAdminDashboard() {
                           </label>
 
                           <p style={{ marginTop: "8px" }}>
-                            Current class:{" "}
+                            {t("Current class", "ಪ್ರಸ್ತುತ ತರಗತಿ")}:{" "}
                             {assignedClass
-                              ? `${assignedClass.name} - Section ${assignedClass.section}`
-                              : "Not assigned"}
+                              ? `${assignedClass.name} - ${t("Section", "ವಿಭಾಗ")} ${assignedClass.section}`
+                              : t("Not assigned", "ನಿಯೋಜಿಸಲಾಗಿಲ್ಲ")}
                           </p>
 
                           <button
@@ -829,8 +1286,8 @@ export default function SchoolAdminDashboard() {
                             style={{ marginTop: "10px" }}
                           >
                             {assigningStudentId === student.id
-                              ? "Saving..."
-                              : "Save Class Assignment"}
+                              ? t("Saving...", "ಉಳಿಸಲಾಗುತ್ತಿದೆ...")
+                              : t("Save Class Assignment", "ತರಗತಿ ನಿಯೋಜನೆ ಉಳಿಸಿ")}
                           </button>
                         </div>
                       </article>
@@ -841,9 +1298,10 @@ export default function SchoolAdminDashboard() {
             </div>
 
             <div className="school-admin-teacher-form">
-              <h3>＋ Create Student Account</h3>
+              <h3>＋ {t("Create Student Account", "ವಿದ್ಯಾರ್ಥಿ ಖಾತೆ ರಚಿಸಿ")}</h3>
 
               <form
+                noValidate
                 onSubmit={(e) =>
                   registerUser(
                     e,
@@ -857,52 +1315,75 @@ export default function SchoolAdminDashboard() {
               >
                 <div className="school-admin-teacher-fields">
                   <label>
-                    Student Name
+                    {t("Student Name", "ವಿದ್ಯಾರ್ಥಿಯ ಹೆಸರು")}
                     <input
                       value={studentName}
                       onChange={(e) => setStudentName(e.target.value)}
-                      placeholder="Enter student name"
+                      placeholder={t(
+                        "Enter student name",
+                        "ವಿದ್ಯಾರ್ಥಿಯ ಹೆಸರನ್ನು ನಮೂದಿಸಿ"
+                      )}
                       required
                     />
                   </label>
 
                   <label>
-                    Email Address
+                    {t("Email Address", "ಇಮೇಲ್ ವಿಳಾಸ")}
                     <input
                       type="email"
                       value={studentEmail}
                       onChange={(e) => setStudentEmail(e.target.value)}
-                      placeholder="Enter email"
+                      placeholder={t("Enter email", "ಇಮೇಲ್ ನಮೂದಿಸಿ")}
                       required
                     />
                   </label>
 
                   <label>
-                    Initial Password
+                    {t("Initial Password", "ಆರಂಭಿಕ ಪಾಸ್‌ವರ್ಡ್")}
                     <input
                       type="password"
                       value={studentPassword}
                       onChange={(e) => setStudentPassword(e.target.value)}
-                      placeholder="Minimum 8 characters"
+                      placeholder={t("Minimum 8 characters", "ಕನಿಷ್ಠ 8 ಅಕ್ಷರಗಳು")}
                       minLength={8}
                       required
                     />
                   </label>
 
                   <label>
-                    Preferred Language
+                    {t("Preferred Language", "ಆದ್ಯತೆಯ ಭಾಷೆ")}
                     <select
                       value={studentLanguage}
                       onChange={(e) => setStudentLanguage(e.target.value)}
                     >
-                      <option>English</option>
-                      <option>Kannada</option>
+                      <option value="English">English</option>
+                      <option value="Kannada">ಕನ್ನಡ (Kannada)</option>
                     </select>
                   </label>
                 </div>
 
+                {studentRegError && (
+                  <p
+                    role="alert"
+                    style={{ color: "#b33a3a", marginTop: "14px", fontWeight: 600 }}
+                  >
+                    {studentRegError}
+                  </p>
+                )}
+
+                {studentRegSuccess && (
+                  <p
+                    role="status"
+                    style={{ color: "#26765b", marginTop: "14px", fontWeight: 600 }}
+                  >
+                    {studentRegSuccess}
+                  </p>
+                )}
+
                 <button type="submit" disabled={registering}>
-                  {registering ? "Creating..." : "＋ Create Student"}
+                  {registeringRole === "Student"
+                    ? t("Creating...", "ರಚಿಸಲಾಗುತ್ತಿದೆ...")
+                    : `＋ ${t("Create Student", "ವಿದ್ಯಾರ್ಥಿಯನ್ನು ರಚಿಸಿ")}`}
                 </button>
               </form>
             </div>
@@ -911,49 +1392,56 @@ export default function SchoolAdminDashboard() {
           /* MANAGE CLASSES */
           <section className="school-admin-manage-page">
             <div className="school-admin-section-heading">
-              <span>ACADEMIC MANAGEMENT</span>
-              <h1>Manage Classes</h1>
-              <p>Create classes and assign existing teachers.</p>
+              <span>{t("ACADEMIC MANAGEMENT", "ಶೈಕ್ಷಣಿಕ ನಿರ್ವಹಣೆ")}</span>
+              <h1>{t("Manage Classes", "ತರಗತಿಗಳ ನಿರ್ವಹಣೆ")}</h1>
+              <p>
+                {t(
+                  "Create classes and assign existing teachers.",
+                  "ತರಗತಿಗಳನ್ನು ರಚಿಸಿ ಮತ್ತು ಶಿಕ್ಷಕರನ್ನು ನಿಯೋಜಿಸಿ."
+                )}
+              </p>
             </div>
 
             <div className="school-admin-teacher-form">
-              <h3>＋ Create New Class</h3>
+              <h3>＋ {t("Create New Class", "ಹೊಸ ತರಗತಿ ರಚಿಸಿ")}</h3>
 
               <form onSubmit={createClass}>
                 <div className="school-admin-teacher-fields">
                   <label>
-                    Class
+                    {t("Class", "ತರಗತಿ")}
                     <select
                       value={newClassName}
                       onChange={(e) => setNewClassName(e.target.value)}
                     >
-                      <option>Class 1</option>
-                      <option>Class 2</option>
-                      <option>Class 3</option>
-                      <option>Class 4</option>
-                      <option>Class 5</option>
+                      <option value="Class 1">{t("Class 1", "ತರಗತಿ 1")}</option>
+                      <option value="Class 2">{t("Class 2", "ತರಗತಿ 2")}</option>
+                      <option value="Class 3">{t("Class 3", "ತರಗತಿ 3")}</option>
+                      <option value="Class 4">{t("Class 4", "ತರಗತಿ 4")}</option>
+                      <option value="Class 5">{t("Class 5", "ತರಗತಿ 5")}</option>
                     </select>
                   </label>
 
                   <label>
-                    Section
+                    {t("Section", "ವಿಭಾಗ")}
                     <select
                       value={newClassSection}
                       onChange={(e) => setNewClassSection(e.target.value)}
                     >
-                      <option>A</option>
-                      <option>B</option>
-                      <option>C</option>
+                      <option value="A">A</option>
+                      <option value="B">B</option>
+                      <option value="C">C</option>
                     </select>
                   </label>
 
                   <label>
-                    Assign Teacher
+                    {t("Assign Teacher", "ಶಿಕ್ಷಕರನ್ನು ನಿಯೋಜಿಸಿ")}
                     <select
                       value={newClassTeacher}
                       onChange={(e) => setNewClassTeacher(e.target.value)}
                     >
-                      <option value="">Select a teacher</option>
+                      <option value="">
+                        {t("Select a teacher", "ಶಿಕ್ಷಕರನ್ನು ಆಯ್ಕೆಮಾಡಿ")}
+                      </option>
 
                       {teachers.map((teacher) => (
                         <option key={teacher.id} value={teacher.id}>
@@ -964,17 +1452,23 @@ export default function SchoolAdminDashboard() {
                   </label>
                 </div>
 
-                <button type="submit">＋ Create Class</button>
+                <button type="submit">
+                  ＋ {t("Create Class", "ತರಗತಿ ರಚಿಸಿ")}
+                </button>
               </form>
             </div>
 
             <div className="school-admin-teacher-list">
-              <h3>Class Directory ({classes.length})</h3>
+              <h3>
+                {t("Class Directory", "ತರಗತಿಗಳ ಪಟ್ಟಿ")} ({classes.length})
+              </h3>
 
               {classes.length === 0 ? (
                 <p className="school-admin-empty">
-                  No classes created yet. Use the form above to create your
-                  first class.
+                  {t(
+                    "No classes created yet. Use the form above to create your first class.",
+                    "ಇನ್ನೂ ಯಾವುದೇ ತರಗತಿಗಳನ್ನು ರಚಿಸಲಾಗಿಲ್ಲ. ನಿಮ್ಮ ಮೊದಲ ತರಗತಿಯನ್ನು ರಚಿಸಲು ಮೇಲಿನ ಫಾರ್ಮ್ ಬಳಸಿ."
+                  )}
                 </p>
               ) : (
                 <div className="school-admin-teacher-grid">
@@ -982,12 +1476,14 @@ export default function SchoolAdminDashboard() {
                     <article key={schoolClass.id}>
                       <div className="school-admin-teacher-avatar">📚</div>
                       <h4>
-                        {schoolClass.name} - Section {schoolClass.section}
+                        {schoolClass.name} - {t("Section", "ವಿಭಾಗ")}{" "}
+                        {schoolClass.section}
                       </h4>
                       <p>
-                        Teacher: {schoolClass.teacher || "Not assigned"}
+                        {t("Teacher", "ಶಿಕ್ಷಕರು")}:{" "}
+                        {schoolClass.teacher || t("Not assigned", "ನಿಯೋಜಿಸಲಾಗಿಲ್ಲ")}
                       </p>
-                      <span>School Class</span>
+                      <span>{t("School Class", "ಶಾಲಾ ತರಗತಿ")}</span>
                     </article>
                   ))}
                 </div>
@@ -998,43 +1494,51 @@ export default function SchoolAdminDashboard() {
           /* REPORTS */
           <section className="school-admin-manage-page">
             <div className="school-admin-section-heading">
-              <span>SCHOOL ANALYTICS</span>
-              <h1>School Reports</h1>
-              <p>View your school's current database records.</p>
+              <span>{t("SCHOOL ANALYTICS", "ಶಾಲಾ ವಿಶ್ಲೇಷಣೆ")}</span>
+              <h1>{t("School Reports", "ಶಾಲಾ ವರದಿಗಳು")}</h1>
+              <p>
+                {t(
+                  "View your school's current database records.",
+                  "ನಿಮ್ಮ ಶಾಲೆಯ ಪ್ರಸ್ತುತ ಡೇಟಾಬೇಸ್ ದಾಖಲೆಗಳನ್ನು ವೀಕ್ಷಿಸಿ."
+                )}
+              </p>
             </div>
 
             <div className="school-admin-stats">
               <article>
                 <span>🎓</span>
-                <p>Registered Students</p>
+                <p>{t("Registered Students", "ನೋಂದಾಯಿತ ವಿದ್ಯಾರ್ಥಿಗಳು")}</p>
                 <h2>{students.length}</h2>
               </article>
 
               <article>
                 <span>👩‍🏫</span>
-                <p>Registered Teachers</p>
+                <p>{t("Registered Teachers", "ನೋಂದಾಯಿತ ಶಿಕ್ಷಕರು")}</p>
                 <h2>{teachers.length}</h2>
               </article>
 
               <article>
                 <span>📚</span>
-                <p>Created Classes</p>
+                <p>{t("Created Classes", "ರಚಿಸಿದ ತರಗತಿಗಳು")}</p>
                 <h2>{classes.length}</h2>
               </article>
 
               <article>
                 <span>📝</span>
-                <p>Assignments</p>
+                <p>{t("Assignments", "ಕಾರ್ಯಗಳು")}</p>
                 <h2>{assignmentCount}</h2>
               </article>
             </div>
 
             <div className="school-admin-teacher-list">
-              <h3>Class-wise Report</h3>
+              <h3>{t("Class-wise Report", "ತರಗತಿವಾರು ವರದಿ")}</h3>
 
               {classes.length === 0 ? (
                 <p className="school-admin-empty">
-                  No class records available yet.
+                  {t(
+                    "No class records available yet.",
+                    "ಇನ್ನೂ ಯಾವುದೇ ತರಗತಿ ದಾಖಲೆಗಳು ಲಭ್ಯವಿಲ್ಲ."
+                  )}
                 </p>
               ) : (
                 <div className="school-admin-teacher-grid">
@@ -1047,12 +1551,18 @@ export default function SchoolAdminDashboard() {
                       <article key={schoolClass.id}>
                         <div className="school-admin-teacher-avatar">📊</div>
                         <h4>
-                          {schoolClass.name} - Section {schoolClass.section}
+                          {schoolClass.name} - {t("Section", "ವಿಭಾಗ")}{" "}
+                          {schoolClass.section}
                         </h4>
                         <p>
-                          Teacher: {schoolClass.teacher || "Not assigned"}
+                          {t("Teacher", "ಶಿಕ್ಷಕರು")}:{" "}
+                          {schoolClass.teacher ||
+                            t("Not assigned", "ನಿಯೋಜಿಸಲಾಗಿಲ್ಲ")}
                         </p>
-                        <p>Assigned students: {studentCount}</p>
+                        <p>
+                          {t("Assigned students", "ನಿಯೋಜಿತ ವಿದ್ಯಾರ್ಥಿಗಳು")}:{" "}
+                          {studentCount}
+                        </p>
                       </article>
                     );
                   })}
@@ -1064,34 +1574,42 @@ export default function SchoolAdminDashboard() {
           /* SETTINGS */
           <section className="school-admin-manage-page">
             <div className="school-admin-section-heading">
-              <span>ACCOUNT PREFERENCES</span>
-              <h1>Settings</h1>
-              <p>Manage your administrator preferences.</p>
+              <span>{t("ACCOUNT PREFERENCES", "ಖಾತೆಯ ಆದ್ಯತೆಗಳು")}</span>
+              <h1>{t("Settings", "ಸೆಟ್ಟಿಂಗ್‌ಗಳು")}</h1>
+              <p>
+                {t(
+                  "Manage your administrator preferences.",
+                  "ನಿಮ್ಮ ನಿರ್ವಾಹಕರ ಆದ್ಯತೆಗಳನ್ನು ನಿರ್ವಹಿಸಿ."
+                )}
+              </p>
             </div>
 
             <div className="school-admin-teacher-form">
-              <h3>⚙️ Administrator Profile</h3>
+              <h3>⚙️ {t("Administrator Profile", "ನಿರ್ವಾಹಕರ ಪ್ರೊಫೈಲ್")}</h3>
 
               <form onSubmit={saveSettings}>
                 <div className="school-admin-teacher-fields">
                   <label>
-                    Administrator Name
+                    {t("Administrator Name", "ನಿರ್ವಾಹಕರ ಹೆಸರು")}
                     <input value={adminName} readOnly />
                   </label>
 
                   <label>
-                    Email Address
+                    {t("Email Address", "ಇಮೇಲ್ ವಿಳಾಸ")}
                     <input type="email" value={adminEmail} readOnly />
                   </label>
 
                   <label>
-                    Preferred Language
+                    {t("Preferred Language", "ಆದ್ಯತೆಯ ಭಾಷೆ")}
                     <select
                       value={adminLanguage}
-                      onChange={(e) => setAdminLanguage(e.target.value)}
+                      disabled={languageSaving}
+                      onChange={(e) =>
+                        handleLanguageChange(normalizeLanguage(e.target.value))
+                      }
                     >
-                      <option>English</option>
-                      <option>Kannada</option>
+                      <option value="English">English</option>
+                      <option value="Kannada">ಕನ್ನಡ (Kannada)</option>
                     </select>
                   </label>
                 </div>
@@ -1105,18 +1623,111 @@ export default function SchoolAdminDashboard() {
                         setAdminNotifications(e.target.checked)
                       }
                     />
-                    Enable notifications
+                    {t("Enable notifications", "ಅಧಿಸೂಚನೆಗಳನ್ನು ಸಕ್ರಿಯಗೊಳಿಸಿ")}
                   </label>
                 </div>
 
-                <button type="submit">Save Settings</button>
+                {languageStatus && (
+                  <p
+                    role={languageStatus.type === "error" ? "alert" : "status"}
+                    style={{
+                      marginTop: "14px",
+                      fontWeight: 600,
+                      color:
+                        languageStatus.type === "error" ? "#b33a3a" : "#26765b",
+                    }}
+                  >
+                    {languageStatus.text}
+                  </p>
+                )}
+
+                <button type="submit" disabled={languageSaving}>
+                  {languageSaving
+                    ? t("Saving...", "ಉಳಿಸಲಾಗುತ್ತಿದೆ...")
+                    : t("Save Settings", "ಸೆಟ್ಟಿಂಗ್‌ಗಳನ್ನು ಉಳಿಸಿ")}
+                </button>
+              </form>
+            </div>
+
+            <div className="school-admin-teacher-form">
+              <h3>🔒 {t("Change Password", "ಪಾಸ್‌ವರ್ಡ್ ಬದಲಾಯಿಸಿ")}</h3>
+
+              <form onSubmit={handleChangePassword} noValidate>
+                <div className="school-admin-teacher-fields">
+                  <label>
+                    {t("Current Password", "ಪ್ರಸ್ತುತ ಪಾಸ್‌ವರ್ಡ್")}
+                    <input
+                      type="password"
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      placeholder={t(
+                        "Enter current password",
+                        "ಪ್ರಸ್ತುತ ಪಾಸ್‌ವರ್ಡ್ ನಮೂದಿಸಿ"
+                      )}
+                      autoComplete="current-password"
+                      required
+                    />
+                  </label>
+
+                  <label>
+                    {t("New Password", "ಹೊಸ ಪಾಸ್‌ವರ್ಡ್")}
+                    <input
+                      type="password"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder={t("Minimum 8 characters", "ಕನಿಷ್ಠ 8 ಅಕ್ಷರಗಳು")}
+                      autoComplete="new-password"
+                      minLength={8}
+                      required
+                    />
+                  </label>
+
+                  <label>
+                    {t("Confirm New Password", "ಹೊಸ ಪಾಸ್‌ವರ್ಡ್ ದೃಢೀಕರಿಸಿ")}
+                    <input
+                      type="password"
+                      value={confirmNewPassword}
+                      onChange={(e) => setConfirmNewPassword(e.target.value)}
+                      placeholder={t(
+                        "Re-enter new password",
+                        "ಹೊಸ ಪಾಸ್‌ವರ್ಡ್ ಅನ್ನು ಮತ್ತೆ ನಮೂದಿಸಿ"
+                      )}
+                      autoComplete="new-password"
+                      minLength={8}
+                      required
+                    />
+                  </label>
+                </div>
+
+                {passwordError && (
+                  <p style={{ color: "#b33a3a", marginTop: "14px", fontWeight: 600 }}>
+                    {passwordError}
+                  </p>
+                )}
+
+                {passwordSuccess && (
+                  <p style={{ color: "#26765b", marginTop: "14px", fontWeight: 600 }}>
+                    {passwordSuccess}
+                  </p>
+                )}
+
+                <button type="submit" disabled={passwordUpdating}>
+                  {passwordUpdating
+                    ? t("Updating...", "ನವೀಕರಿಸಲಾಗುತ್ತಿದೆ...")
+                    : t("Update Password", "ಪಾಸ್‌ವರ್ಡ್ ನವೀಕರಿಸಿ")}
+                </button>
               </form>
             </div>
           </section>
         ) : (
           <section className="school-admin-placeholder">
-            <h2>{active}</h2>
-            <p>This section will be developed in the next steps.</p>
+            <h2>{getMenuLabel(active)}</h2>
+            <p>
+              {t(
+                "This section will be developed in the next steps.",
+                "ಈ ವಿಭಾಗವನ್ನು ಮುಂದಿನ ಹಂತಗಳಲ್ಲಿ ಅಭಿವೃದ್ಧಿಪಡಿಸಲಾಗುತ್ತದೆ."
+              )}
+            </p>
           </section>
         )}
       </section>

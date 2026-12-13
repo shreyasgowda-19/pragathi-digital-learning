@@ -2,18 +2,44 @@
 
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { verifyUserAccess } from "@/lib/auth";
+import LanguageSelector from "@/components/LanguageSelector";
+import {
+  createTranslator,
+  getDateLocale,
+  normalizeLanguage,
+  saveUserPreferredLanguage,
+  type SupportedLanguage,
+} from "@/lib/language";
 
-const teacherMenu = [
-  "Overview",
-  "My Classes",
-  "My Students",
-  "Manage Lessons",
-  "Learning Materials",
-  "Tests & Assignments",
-  "Student Performance",
-  "Daily Records",
-  "Settings",
+type TeacherMenuId =
+  | "Overview"
+  | "My Classes"
+  | "My Students"
+  | "Manage Lessons"
+  | "Learning Materials"
+  | "Tests & Assignments"
+  | "Student Performance"
+  | "Daily Records"
+  | "Settings";
+
+const TEACHER_MENU_ITEMS: {
+  id: TeacherMenuId;
+  icon: string;
+  en: string;
+  kn: string;
+}[] = [
+  { id: "Overview", icon: "⌂", en: "Overview", kn: "ಅವಲೋಕನ" },
+  { id: "My Classes", icon: "▣", en: "My Classes", kn: "ನನ್ನ ತರಗತಿಗಳು" },
+  { id: "My Students", icon: "👨‍🎓", en: "My Students", kn: "ನನ್ನ ವಿದ್ಯಾರ್ಥಿಗಳು" },
+  { id: "Manage Lessons", icon: "✎", en: "Manage Lessons", kn: "ಪಾಠಗಳನ್ನು ನಿರ್ವಹಿಸಿ" },
+  { id: "Learning Materials", icon: "📚", en: "Learning Materials", kn: "ಕಲಿಕಾ ಸಾಮಗ್ರಿಗಳು" },
+  { id: "Tests & Assignments", icon: "📝", en: "Tests & Assignments", kn: "ಪರೀಕ್ಷೆಗಳು ಮತ್ತು ಕಾರ್ಯಗಳು" },
+  { id: "Student Performance", icon: "📊", en: "Student Performance", kn: "ವಿದ್ಯಾರ್ಥಿ ಸಾಧನೆ" },
+  { id: "Daily Records", icon: "📅", en: "Daily Records", kn: "ದೈನಂದಿನ ದಾಖಲೆಗಳು" },
+  { id: "Settings", icon: "⚙", en: "Settings", kn: "ಸೆಟ್ಟಿಂಗ್‌ಗಳು" },
 ];
 
 type TeacherClass = {
@@ -118,7 +144,9 @@ type StudentPerformanceRecord = {
 };
 
 export default function TeacherDashboard() {
-  const [active, setActive] = useState("Overview");
+  const router = useRouter();
+  const [authReady, setAuthReady] = useState(false);
+  const [active, setActive] = useState<TeacherMenuId>("Overview");
 
   const [teacherClasses, setTeacherClasses] = useState<TeacherClass[]>([]);
   const [classesLoading, setClassesLoading] = useState(true);
@@ -130,8 +158,49 @@ export default function TeacherDashboard() {
 
   const [teacherName, setTeacherName] = useState("Teacher Name");
   const [teacherEmail, setTeacherEmail] = useState("");
-  const [teacherLanguage, setTeacherLanguage] = useState("English");
+  const [teacherLanguage, setTeacherLanguage] =
+    useState<SupportedLanguage>("English");
+  const [teacherLanguageSaving, setTeacherLanguageSaving] = useState(false);
+  const [teacherLanguageStatus, setTeacherLanguageStatus] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
   const [teacherNotifications, setTeacherNotifications] = useState(true);
+
+  const t = createTranslator(teacherLanguage);
+  const dateLocale = getDateLocale(teacherLanguage);
+
+  const getMenuLabel = (menuId: TeacherMenuId) => {
+    const found = TEACHER_MENU_ITEMS.find((item) => item.id === menuId);
+    if (!found) return menuId;
+    return teacherLanguage === "Kannada" ? found.kn : found.en;
+  };
+
+  const handleLanguageChange = async (nextLang: SupportedLanguage) => {
+    const prevLang = teacherLanguage;
+    setTeacherLanguage(nextLang);
+    setTeacherLanguageStatus(null);
+    setTeacherLanguageSaving(true);
+
+    const result = await saveUserPreferredLanguage(nextLang);
+    if (result.ok) {
+      setTeacherLanguage(result.language);
+      setTeacherLanguageStatus({
+        type: "success",
+        text:
+          result.language === "Kannada"
+            ? "ಭಾಷೆಯ ಆದ್ಯತೆಯನ್ನು ಕನ್ನಡಕ್ಕೆ ಉಳಿಸಲಾಗಿದೆ."
+            : "Preferred language saved as English.",
+      });
+    } else {
+      setTeacherLanguage(prevLang);
+      setTeacherLanguageStatus({
+        type: "error",
+        text: result.error,
+      });
+    }
+    setTeacherLanguageSaving(false);
+  };
 
   const [schoolId, setSchoolId] = useState("");
   const [teacherId, setTeacherId] = useState("");
@@ -235,6 +304,7 @@ const [reviewSuccess, setReviewSuccess] = useState("");
   const [dailyRecords, setDailyRecords] = useState<
     {
       id: number;
+      studentId: string;
       student: string;
       date: string;
       attendance: string;
@@ -257,37 +327,30 @@ const [dailyRecordSuccess, setDailyRecordSuccess] = useState("");
       setStudentsError("");
 
       try {
-        const {
-          data: { user },
-          error: authError,
-        } = await supabase.auth.getUser();
+        const access = await verifyUserAccess("Teacher");
 
-        if (authError) throw authError;
-
-        if (!user) {
-          throw new Error("Your session has expired. Please log in again.");
+        if (access.status === "unauthenticated") {
+          router.replace("/login");
+          return;
         }
 
-        const { data: profile, error: profileError } = await supabase
-          .from("profiles")
-          .select("id, school_id, full_name, email, role, preferred_language")
-          .eq("id", user.id)
-          .single();
-
-        if (profileError) throw profileError;
-        console.log("TEACHER PROFILE ROLE CHECK:", {
-  role: profile.role,
-  fullName: profile.full_name,
-  hasSchoolId: Boolean(profile.school_id),
-});
-console.log("ACTUAL PROFILE ROLE:", JSON.stringify(profile.role));
-        if (String(profile.role || "").trim().toLowerCase() !== "teacher") {
-          throw new Error("This account is not registered as a teacher.");
+        if (access.status === "denied") {
+          router.replace(`/login?reason=${encodeURIComponent(access.message)}`);
+          return;
         }
+
+        if (access.status === "wrong_role") {
+          router.replace(access.redirectTo);
+          return;
+        }
+
+        setAuthReady(true);
+
+        const { user, profile } = access;
 
         setTeacherName(profile.full_name || "Teacher Name");
         setTeacherEmail(profile.email || user.email || "");
-        setTeacherLanguage(profile.preferred_language || "English");
+        setTeacherLanguage(normalizeLanguage(profile.preferred_language));
 
         if (!profile.school_id) {
           throw new Error("Your teacher profile is not linked to a school.");
@@ -389,8 +452,8 @@ console.log("ACTUAL PROFILE ROLE:", JSON.stringify(profile.role));
           setTeacherStudents(liveStudents);
 
           if (liveStudents.length > 0) {
-            setPerformanceStudent(liveStudents[0].name);
-            setRecordStudent(liveStudents[0].name);
+            setPerformanceStudent(liveStudents[0].studentId);
+            setRecordStudent(liveStudents[0].studentId);
           }
         }
       } catch (error: any) {
@@ -950,6 +1013,39 @@ console.log("ACTUAL PROFILE ROLE:", JSON.stringify(profile.role));
   }, [assignments, teacherStudents]);
 
 
+  function resolveMaterialFileType(file: File): {
+    contentType: "application/pdf" | "video/mp4" | "video/webm";
+    kind: "PDF" | "Video";
+  } | null {
+    const mime = (file.type || "").toLowerCase().trim();
+    const fileName = file.name.toLowerCase().trim();
+
+    if (mime === "application/pdf") {
+      return { contentType: "application/pdf", kind: "PDF" };
+    }
+    if (mime === "video/mp4") {
+      return { contentType: "video/mp4", kind: "Video" };
+    }
+    if (mime === "video/webm") {
+      return { contentType: "video/webm", kind: "Video" };
+    }
+
+    // Fallback to file extension when MIME type is unavailable or generic.
+    if (!mime || mime === "application/octet-stream" || mime === "application/x-pdf") {
+      if (fileName.endsWith(".pdf")) {
+        return { contentType: "application/pdf", kind: "PDF" };
+      }
+      if (fileName.endsWith(".mp4")) {
+        return { contentType: "video/mp4", kind: "Video" };
+      }
+      if (fileName.endsWith(".webm")) {
+        return { contentType: "video/webm", kind: "Video" };
+      }
+    }
+
+    return null;
+  }
+
   // Upload learning material
   async function uploadLearningMaterial(
     e: FormEvent<HTMLFormElement>
@@ -959,31 +1055,84 @@ console.log("ACTUAL PROFILE ROLE:", JSON.stringify(profile.role));
     setMaterialError("");
     setMaterialSuccess("");
 
-    if (
-      !materialTitle.trim() ||
-      !materialClass ||
-      !materialSubjectId ||
-      !materialFile
-    ) {
-      setMaterialError("Please complete all fields and select a file.");
+    if (teacherClasses.length === 0) {
+      setMaterialError(
+        t(
+          "No classes are assigned to your account yet.",
+          "ನಿಮ್ಮ ಖಾತೆಗೆ ಇನ್ನೂ ಯಾವುದೇ ತರಗತಿಗಳನ್ನು ನಿಯೋಜಿಸಲಾಗಿಲ್ಲ."
+        )
+      );
+      return;
+    }
+
+    if (!materialTitle.trim()) {
+      setMaterialError(
+        t("Please enter a material title.", "ದಯವಿಟ್ಟು ಸಾಮಗ್ರಿಯ ಶೀರ್ಷಿಕೆಯನ್ನು ನಮೂದಿಸಿ.")
+      );
+      return;
+    }
+
+    if (!materialClass) {
+      setMaterialError(
+        t("Please select a class.", "ದಯವಿಟ್ಟು ತರಗತಿಯನ್ನು ಆಯ್ಕೆಮಾಡಿ.")
+      );
+      return;
+    }
+
+    if (materialSubjects.length > 0 && !materialSubjectId) {
+      setMaterialError(
+        t("Please select a subject.", "ದಯವಿಟ್ಟು ವಿಷಯವನ್ನು ಆಯ್ಕೆಮಾಡಿ.")
+      );
+      return;
+    }
+
+    if (!materialFile) {
+      setMaterialError(
+        t(
+          "Please select a PDF, MP4, or WebM file to upload.",
+          "ಅಪ್‌ಲೋಡ್ ಮಾಡಲು ದಯವಿಟ್ಟು PDF, MP4, ಅಥವಾ WebM ಫೈಲ್ ಅನ್ನು ಆಯ್ಕೆಮಾಡಿ."
+        )
+      );
       return;
     }
 
     if (!schoolId || !teacherId) {
-      setMaterialError("Teacher profile information is missing.");
+      setMaterialError(
+        t(
+          "Teacher profile information is missing.",
+          "ಶಿಕ್ಷಕರ ಪ್ರೊಫೈಲ್ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ."
+        )
+      );
       return;
     }
 
     const file = materialFile;
-    const allowedTypes = ["application/pdf", "video/mp4", "video/webm"];
+    const resolvedFile = resolveMaterialFileType(file);
 
-    if (!allowedTypes.includes(file.type)) {
-      setMaterialError("Only PDF, MP4 and WebM files are allowed.");
+    if (!resolvedFile) {
+      setMaterialError(
+        t(
+          "Only PDF, MP4, and WebM files are supported.",
+          "PDF, MP4, ಮತ್ತು WebM ಫೈಲ್‌ಗಳು ಮಾತ್ರ ಬೆಂಬಲಿತವಾಗಿವೆ."
+        )
+      );
+      return;
+    }
+
+    if (file.size === 0) {
+      setMaterialError(
+        t("The selected file is empty.", "ಆಯ್ಕೆಮಾಡಿದ ಫೈಲ್ ಖಾಲಿಯಾಗಿದೆ.")
+      );
       return;
     }
 
     if (file.size > 50 * 1024 * 1024) {
-      setMaterialError("File size must not exceed 50 MB.");
+      setMaterialError(
+        t(
+          "File size must not exceed 50 MB.",
+          "ಫೈಲ್ ಗಾತ್ರವು 50 MB ಗಿಂತ ಹೆಚ್ಚಿರಬಾರದು."
+        )
+      );
       return;
     }
 
@@ -991,12 +1140,21 @@ console.log("ACTUAL PROFILE ROLE:", JSON.stringify(profile.role));
       (item) => item.id === materialClass
     );
 
-    const selectedSubject = materialSubjects.find(
-      (item) => item.id === materialSubjectId
-    );
+    if (!selectedClass) {
+      setMaterialError(
+        t("Please select a valid class.", "ದಯವಿಟ್ಟು ಮಾನ್ಯವಾದ ತರಗತಿಯನ್ನು ಆಯ್ಕೆಮಾಡಿ.")
+      );
+      return;
+    }
 
-    if (!selectedClass || !selectedSubject) {
-      setMaterialError("Please select a valid class and subject.");
+    const selectedSubject = materialSubjectId
+      ? materialSubjects.find((item) => item.id === materialSubjectId)
+      : undefined;
+
+    if (materialSubjectId && !selectedSubject) {
+      setMaterialError(
+        t("Please select a valid subject.", "ದಯವಿಟ್ಟು ಮಾನ್ಯವಾದ ವಿಷಯವನ್ನು ಆಯ್ಕೆಮಾಡಿ.")
+      );
       return;
     }
 
@@ -1015,7 +1173,7 @@ console.log("ACTUAL PROFILE ROLE:", JSON.stringify(profile.role));
         .from("learning-materials")
         .upload(filePath, file, {
           cacheControl: "3600",
-          contentType: file.type,
+          contentType: resolvedFile.contentType,
           upsert: false,
         });
 
@@ -1029,10 +1187,10 @@ console.log("ACTUAL PROFILE ROLE:", JSON.stringify(profile.role));
           {
             school_id: schoolId,
             class_id: materialClass,
-            subject_id: materialSubjectId,
+            subject_id: selectedSubject ? selectedSubject.id : null,
             title: materialTitle.trim(),
             description: materialDescription.trim() || null,
-            material_type: materialType,
+            material_type: resolvedFile.kind,
             file_path: filePath,
             language: materialLanguage,
             uploaded_by: teacherId,
@@ -1048,8 +1206,8 @@ console.log("ACTUAL PROFILE ROLE:", JSON.stringify(profile.role));
           id: savedMaterial.id,
           title: savedMaterial.title,
           type: savedMaterial.material_type,
-          subject: selectedSubject.subject_name,
-          subjectId: materialSubjectId,
+          subject: selectedSubject ? selectedSubject.subject_name : "No Subject",
+          subjectId: selectedSubject ? selectedSubject.id : "",
           className: selectedClass.name,
           classId: materialClass,
           language: savedMaterial.language,
@@ -1069,7 +1227,12 @@ console.log("ACTUAL PROFILE ROLE:", JSON.stringify(profile.role));
 
       if (fileInput) fileInput.value = "";
 
-      setMaterialSuccess("Learning material uploaded successfully!");
+      setMaterialSuccess(
+        t(
+          "Learning material uploaded successfully!",
+          "ಕಲಿಕಾ ಸಾಮಗ್ರಿಯನ್ನು ಯಶಸ್ವಿಯಾಗಿ ಅಪ್‌ಲೋಡ್ ಮಾಡಲಾಗಿದೆ!"
+        )
+      );
     } catch (error: any) {
       console.error("Material upload error:", error);
 
@@ -1110,7 +1273,10 @@ console.log("ACTUAL PROFILE ROLE:", JSON.stringify(profile.role));
   // Delete a learning material
   async function deleteLearningMaterial(material: TeacherMaterial) {
     const confirmed = window.confirm(
-      "Are you sure you want to delete this learning material?"
+      t(
+        "Are you sure you want to delete this learning material?",
+        "ಈ ಕಲಿಕಾ ಸಾಮಗ್ರಿಯನ್ನು ಅಳಿಸಲು ನೀವು ಖಚಿತವಾಗಿದ್ದೀರಾ?"
+      )
     );
 
     if (!confirmed) return;
@@ -1140,10 +1306,18 @@ console.log("ACTUAL PROFILE ROLE:", JSON.stringify(profile.role));
       if (storageError) {
         console.error("Storage file cleanup error:", storageError);
         setMaterialSuccess(
-          "Material record deleted. The stored file could not be removed."
+          t(
+            "Material record deleted. The stored file could not be removed.",
+            "ಸಾಮಗ್ರಿ ದಾಖಲೆಯನ್ನು ಅಳಿಸಲಾಗಿದೆ. ಸಂಗ್ರಹಿಸಿದ ಫೈಲ್ ಅನ್ನು ತೆಗೆದುಹಾಕಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ."
+          )
         );
       } else {
-        setMaterialSuccess("Learning material deleted successfully.");
+        setMaterialSuccess(
+          t(
+            "Learning material deleted successfully.",
+            "ಕಲಿಕಾ ಸಾಮಗ್ರಿಯನ್ನು ಯಶಸ್ವಿಯಾಗಿ ಅಳಿಸಲಾಗಿದೆ."
+          )
+        );
       }
     } catch (error: any) {
       console.error("Material deletion error:", error);
@@ -1171,7 +1345,12 @@ async function createAssignment(e: FormEvent<HTMLFormElement>) {
     !Number.isFinite(maximumMarks) ||
     maximumMarks <= 0
   ) {
-    setAssignmentError("Please complete all required fields.");
+    setAssignmentError(
+      t(
+        "Please complete all required fields.",
+        "ದಯವಿಟ್ಟು ಎಲ್ಲಾ ಅಗತ್ಯ ಕ್ಷೇತ್ರಗಳನ್ನು ಭರ್ತಿ ಮಾಡಿ."
+      )
+    );
     return;
   }
 
@@ -1269,44 +1448,14 @@ async function createAssignment(e: FormEvent<HTMLFormElement>) {
       created_by: user.id,
     };
 
-    console.log("ASSIGNMENT INSERT DIAGNOSTICS", {
-      authenticatedUserId: user.id,
-      teacherIdFromState: teacherId,
-      profileId: profile.id,
-      profileRole: profile.role,
-      profileSchoolId: profile.school_id,
-      selectedClassId: selectedClassData.id,
-      selectedClassSchoolId: selectedClassData.school_id,
-      selectedClassTeacherId: selectedClassData.class_teacher_id,
-      selectedSubjectId: selectedSubjectData.id,
-      selectedSubjectSchoolId: selectedSubjectData.school_id,
-      payloadCreatedBy: assignmentPayload.created_by,
-      payloadSchoolId: assignmentPayload.school_id,
-      authenticatedUserMatchesTeacherState: user.id === teacherId,
-      payload: assignmentPayload,
-    });
-
     if (user.id !== teacherId) {
       throw new Error(
-        "The authenticated user does not match the teacher profile loaded on this page. Refresh and log in again."
+        t(
+          "The authenticated user does not match the teacher profile loaded on this page. Refresh and log in again.",
+          "ದೃಢೀಕರಿಸಿದ ಬಳಕೆದಾರರು ಈ ಪುಟದಲ್ಲಿ ಲೋಡ್ ಮಾಡಲಾದ ಶಿಕ್ಷಕರ ಪ್ರೊಫೈಲ್‌ಗೆ ಹೊಂದಿಕೆಯಾಗುತ್ತಿಲ್ಲ. ಪುಟವನ್ನು ರಿಫ್ರೆಶ್ ಮಾಡಿ ಮತ್ತೆ ಲಾಗಿನ್ ಮಾಡಿ."
+        )
       );
     }
-
-    const { data: roleCheck, error: roleCheckError } =
-      await supabase.rpc("current_user_role");
-
-    const { data: schoolCheck, error: schoolCheckError } =
-      await supabase.rpc("current_user_school_id");
-
-    console.log("RLS DIAGNOSTIC:", {
-      authenticatedUser: user.id,
-      profileRole: profile.role,
-      profileSchoolId: profile.school_id,
-      databaseRole: roleCheck,
-      databaseSchoolId: schoolCheck,
-      roleCheckError: roleCheckError?.message,
-      schoolCheckError: schoolCheckError?.message,
-    });
 
     const { data: savedAssignment, error: insertError } = await supabase
       .from("assignments")
@@ -1353,7 +1502,12 @@ async function createAssignment(e: FormEvent<HTMLFormElement>) {
     setAssignmentDueDate("");
     setAssignmentMarks("20");
 
-    setAssignmentSuccess("Assignment created and saved successfully!");
+    setAssignmentSuccess(
+      t(
+        "Assignment created and saved successfully!",
+        "ಕಾರ್ಯವನ್ನು ಯಶಸ್ವಿಯಾಗಿ ರಚಿಸಲಾಗಿದೆ ಮತ್ತು ಉಳಿಸಲಾಗಿದೆ!"
+      )
+    );
   } catch (error: any) {
     console.error("ASSIGNMENT CREATION ERROR", {
       message: error?.message,
@@ -1425,6 +1579,7 @@ useEffect(() => {
 
         return {
           id: index + 1,
+          studentId: record.student_id,
           student: student?.name || "Unknown Student",
           date: record.record_date,
           attendance: attendanceRecord?.status || "Not recorded",
@@ -1456,21 +1611,36 @@ async function saveDailyRecord(e: React.FormEvent<HTMLFormElement>) {
   setDailyRecordSuccess("");
 
   if (!recordStudent || !recordActivity.trim() || !recordDate) {
-    setDailyRecordError("Please complete all required fields.");
+    setDailyRecordError(
+      t(
+        "Please complete all required fields.",
+        "ದಯವಿಟ್ಟು ಎಲ್ಲಾ ಅಗತ್ಯ ಕ್ಷೇತ್ರಗಳನ್ನು ಭರ್ತಿ ಮಾಡಿ."
+      )
+    );
     return;
   }
 
   const selectedStudent = teacherStudents.find(
-    (student) => student.id === recordStudent
+    (student) => student.studentId === recordStudent
   );
 
   if (!selectedStudent) {
-    setDailyRecordError("Please select a valid student.");
+    setDailyRecordError(
+      t(
+        "Please select a valid student.",
+        "ದಯವಿಟ್ಟು ಮಾನ್ಯವಾದ ವಿದ್ಯಾರ್ಥಿಯನ್ನು ಆಯ್ಕೆಮಾಡಿ."
+      )
+    );
     return;
   }
 
   if (!schoolId || !teacherId) {
-    setDailyRecordError("Teacher or school information is unavailable.");
+    setDailyRecordError(
+      t(
+        "Teacher or school information is unavailable.",
+        "ಶಿಕ್ಷಕರು ಅಥವಾ ಶಾಲೆಯ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ."
+      )
+    );
     return;
   }
 
@@ -1518,21 +1688,27 @@ async function saveDailyRecord(e: React.FormEvent<HTMLFormElement>) {
 
     // 3. Update the existing dashboard display
     setDailyRecords((current) => [
-      ...current,
       {
         id: Date.now(),
+        studentId: selectedStudent.studentId,
         student: selectedStudent.name,
         date: recordDate,
         attendance: recordAttendance,
         activity: recordActivity.trim(),
         remarks: recordRemarks.trim(),
       },
+      ...current,
     ]);
 
     setRecordActivity("");
     setRecordRemarks("");
 
-    setDailyRecordSuccess("Daily record and attendance saved successfully!");
+    setDailyRecordSuccess(
+      t(
+        "Daily record and attendance saved successfully!",
+        "ದೈನಂದಿನ ದಾಖಲೆ ಮತ್ತು ಹಾಜರಾತಿಯನ್ನು ಯಶಸ್ವಿಯಾಗಿ ಉಳಿಸಲಾಗಿದೆ!"
+      )
+    );
   } catch (error) {
     console.error("DAILY RECORD SAVE ERROR:", error);
 
@@ -1556,7 +1732,10 @@ async function saveSubmissionReview() {
     marks > reviewingSubmission.maxMarks
   ) {
     setSubmissionsError(
-      `Enter whole-number marks between 0 and ${reviewingSubmission.maxMarks}.`
+      t(
+        `Enter whole-number marks between 0 and ${reviewingSubmission.maxMarks}.`,
+        `0 ಮತ್ತು ${reviewingSubmission.maxMarks} ನಡುವಿನ ಪೂರ್ಣಾಂಕ ಅಂಕಗಳನ್ನು ನಮೂದಿಸಿ.`
+      )
     );
     return;
   }
@@ -1594,7 +1773,12 @@ async function saveSubmissionReview() {
       )
     );
 
-    setReviewSuccess("Marks and feedback saved successfully.");
+    setReviewSuccess(
+      t(
+        "Marks and feedback saved successfully.",
+        "ಅಂಕಗಳು ಮತ್ತು ಪ್ರತಿಕ್ರಿಯೆಯನ್ನು ಯಶಸ್ವಿಯಾಗಿ ಉಳಿಸಲಾಗಿದೆ."
+      )
+    );
     setReviewingSubmission(null);
     setReviewMarks("");
     setReviewFeedback("");
@@ -1609,12 +1793,27 @@ async function saveSubmissionReview() {
 }
 
 
+  if (!authReady) {
+    return (
+      <main className="teacher-dashboard">
+        <section className="teacher-main">
+          <h2>
+            {t(
+              "Loading Teacher Dashboard...",
+              "ಶಿಕ್ಷಕರ ಡ್ಯಾಶ್‌ಬೋರ್ಡ್ ಲೋಡ್ ಆಗುತ್ತಿದೆ..."
+            )}
+          </h2>
+        </section>
+      </main>
+    );
+  }
+
   return (
     <main className="teacher-dashboard">
       <aside className="teacher-sidebar">
         <div className="teacher-brand">
           <h2>PRAGATHI</h2>
-          <span>TEACHER PORTAL</span>
+          <span>{t("TEACHER PORTAL", "ಶಿಕ್ಷಕರ ಪೋರ್ಟಲ್")}</span>
         </div>
 
         <div className="teacher-profile">
@@ -1623,29 +1822,33 @@ async function saveSubmissionReview() {
           </div>
           <div>
             <strong>{teacherName}</strong>
-            <span>Teacher Account</span>
+            <span>{t("Teacher Account", "ಶಿಕ್ಷಕರ ಖಾತೆ")}</span>
           </div>
         </div>
 
         <nav className="teacher-menu">
-          {teacherMenu.map((item, index) => (
+          {TEACHER_MENU_ITEMS.map((item) => (
             <button
-              key={item}
-              className={active === item ? "active" : ""}
-              onClick={() => setActive(item)}
+              key={item.id}
+              className={active === item.id ? "active" : ""}
+              onClick={() => setActive(item.id)}
             >
-              <span>
-                {["⌂", "▣", "👨‍🎓", "✎", "📚", "📝", "📊", "📅", "⚙"][index]}
-              </span>
-              {item}
+              <span>{item.icon}</span>
+              {teacherLanguage === "Kannada" ? item.kn : item.en}
             </button>
           ))}
         </nav>
 
         <div className="teacher-sidebar-footer">
-          <p>LEARN · EXPLORE · GROW</p>
-          <button onClick={() => (window.location.href = "/login")}>
-            ↪ Sign Out
+          <p>{t("LEARN · EXPLORE · GROW", "ಕಲಿಯಿರಿ · ಅನ್ವೇಷಿಸಿ · ಬೆಳೆಯಿರಿ")}</p>
+          <button
+            type="button"
+            onClick={async () => {
+              await supabase.auth.signOut();
+              router.replace("/login");
+            }}
+          >
+            ↪ {t("Sign Out", "ಸೈನ್ ಔಟ್")}
           </button>
         </div>
       </aside>
@@ -1653,22 +1856,35 @@ async function saveSubmissionReview() {
       <section className="teacher-main">
         <header className="teacher-header">
           <div>
-            <span>PRAGATHI / TEACHER</span>
-            <h1>{active}</h1>
+            <span>{t("PRAGATHI / TEACHER", "PRAGATHI / ಶಿಕ್ಷಕರು")}</span>
+            <h1>{getMenuLabel(active)}</h1>
           </div>
-          <div className="teacher-header-avatar">
-            {teacherName.charAt(0).toUpperCase()}
+          <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+            <LanguageSelector
+              value={teacherLanguage}
+              disabled={teacherLanguageSaving}
+              onChange={handleLanguageChange}
+              variant="light"
+              ariaLabel={t("Select language", "ಭಾಷೆಯನ್ನು ಆಯ್ಕೆಮಾಡಿ")}
+            />
+            <div className="teacher-header-avatar">
+              {teacherName.charAt(0).toUpperCase()}
+            </div>
           </div>
         </header>
 
         {active === "Overview" ? (
           <section className="teacher-content">
             <div className="teacher-welcome">
-              <span>TEACHER DASHBOARD</span>
-              <h2>Welcome, {teacherName}! 👋</h2>
+              <span>{t("TEACHER DASHBOARD", "ಶಿಕ್ಷಕರ ಡ್ಯಾಶ್‌ಬೋರ್ಡ್")}</span>
+              <h2>
+                {t(`Welcome, ${teacherName}! 👋`, `ಸ್ವಾಗತ, ${teacherName}! 👋`)}
+              </h2>
               <p>
-                Manage your classroom and support every student's learning
-                journey.
+                {t(
+                  "Manage your classroom and support every student's learning journey.",
+                  "ನಿಮ್ಮ ತರಗತಿಯನ್ನು ನಿರ್ವಹಿಸಿ ಮತ್ತು ಪ್ರತಿಯೊಬ್ಬ ವಿದ್ಯಾರ್ಥಿಯ ಕಲಿಕಾ ಪಯಣಕ್ಕೆ ಬೆಂಬಲ ನೀಡಿ."
+                )}
               </p>
             </div>
 
@@ -1676,42 +1892,42 @@ async function saveSubmissionReview() {
               <article>
                 <span>👨‍🎓</span>
                 <strong>{studentsLoading ? "..." : teacherStudents.length}</strong>
-                <p>Assigned Students</p>
+                <p>{t("Assigned Students", "ನಿಯೋಜಿತ ವಿದ್ಯಾರ್ಥಿಗಳು")}</p>
               </article>
 
               <article>
                 <span>🏫</span>
                 <strong>{classesLoading ? "..." : teacherClasses.length}</strong>
-                <p>My Assigned Classes</p>
+                <p>{t("My Assigned Classes", "ನನ್ನ ನಿಯೋಜಿತ ತರಗತಿಗಳು")}</p>
               </article>
 
               <article>
                 <span>📚</span>
                 <strong>{lessons.length}</strong>
-                <p>Lessons Created</p>
+                <p>{t("Lessons Created", "ರಚಿಸಿದ ಪಾಠಗಳು")}</p>
               </article>
 
               <article>
                 <span>📝</span>
                 <strong>{assignments.length}</strong>
-                <p>Assignments Created</p>
+                <p>{t("Assignments Created", "ರಚಿಸಿದ ಕಾರ್ಯಗಳು")}</p>
               </article>
             </div>
 
             <div className="teacher-overview-card">
-              <h2>Quick Actions</h2>
+              <h2>{t("Quick Actions", "ತ್ವರಿತ ಕ್ರಿಯೆಗಳು")}</h2>
               <div className="teacher-quick-actions">
                 <button onClick={() => setActive("Manage Lessons")}>
-                  📚 Create Lesson
+                  📚 {t("Create Lesson", "ಪಾಠ ರಚಿಸಿ")}
                 </button>
                 <button onClick={() => setActive("Tests & Assignments")}>
-                  📝 Create Assignment
+                  📝 {t("Create Assignment", "ಕಾರ್ಯ ರಚಿಸಿ")}
                 </button>
                 <button onClick={() => setActive("My Students")}>
-                  👨‍🎓 View Students
+                  👨‍🎓 {t("View Students", "ವಿದ್ಯಾರ್ಥಿಗಳನ್ನು ನೋಡಿ")}
                 </button>
                 <button onClick={() => setActive("Student Performance")}>
-                  📊 View Performance
+                  📊 {t("View Performance", "ಸಾಧನೆ ನೋಡಿ")}
                 </button>
               </div>
             </div>
@@ -1719,20 +1935,30 @@ async function saveSubmissionReview() {
         ) : active === "My Classes" ? (
           <section className="teacher-classes-page">
             <div className="teacher-section-heading">
-              <span>CLASSROOM MANAGEMENT</span>
-              <h2>My Classes</h2>
-              <p>View the classrooms assigned to your teacher account.</p>
+              <span>{t("CLASSROOM MANAGEMENT", "ತರಗತಿ ನಿರ್ವಹಣೆ")}</span>
+              <h2>{t("My Classes", "ನನ್ನ ತರಗತಿಗಳು")}</h2>
+              <p>
+                {t(
+                  "View the classrooms assigned to your teacher account.",
+                  "ನಿಮ್ಮ ಶಿಕ್ಷಕರ ಖಾತೆಗೆ ನಿಯೋಜಿಸಲಾದ ತರಗತಿಗಳನ್ನು ವೀಕ್ಷಿಸಿ."
+                )}
+              </p>
             </div>
 
             {classesLoading ? (
               <div className="teacher-placeholder">
-                <h2>Loading your classes...</h2>
-                <p>Please wait while we retrieve your assigned classes.</p>
+                <h2>{t("Loading your classes...", "ನಿಮ್ಮ ತರಗತಿಗಳನ್ನು ಲೋಡ್ ಮಾಡಲಾಗುತ್ತಿದೆ...")}</h2>
+                <p>
+                  {t(
+                    "Please wait while we retrieve your assigned classes.",
+                    "ನಿಮ್ಮ ನಿಯೋಜಿತ ತರಗತಿಗಳನ್ನು ಪಡೆಯುವವರೆಗೆ ದಯವಿಟ್ಟು ನಿರೀಕ್ಷಿಸಿ."
+                  )}
+                </p>
               </div>
             ) : classesError && teacherClasses.length === 0 ? (
               <div className="teacher-placeholder">
                 <span>🏫</span>
-                <h2>No Classes to Display</h2>
+                <h2>{t("No Classes to Display", "ತೋರಿಸಲು ಯಾವುದೇ ತರಗತಿಗಳಿಲ್ಲ")}</h2>
                 <p>{classesError}</p>
               </div>
             ) : (
@@ -1740,17 +1966,19 @@ async function saveSubmissionReview() {
                 <div className="teacher-class-summary">
                   <article>
                     <strong>{teacherClasses.length}</strong>
-                    <span>Assigned Classes</span>
+                    <span>{t("Assigned Classes", "ನಿಯೋಜಿತ ತರಗತಿಗಳು")}</span>
                   </article>
                   <article>
-                    <strong>—</strong>
-                    <span>Student Count</span>
+                    <strong>
+                      {new Set(teacherStudents.map((s) => s.studentId)).size}
+                    </strong>
+                    <span>{t("Student Count", "ವಿದ್ಯಾರ್ಥಿಗಳ ಸಂಖ್ಯೆ")}</span>
                   </article>
                   <article>
                     <strong>
                       {new Set(teacherClasses.map((item) => item.name)).size}
                     </strong>
-                    <span>Grade Levels</span>
+                    <span>{t("Grade Levels", "ತರಗತಿ ಹಂತಗಳು")}</span>
                   </article>
                 </div>
 
@@ -1762,11 +1990,13 @@ async function saveSubmissionReview() {
                     >
                       <div className="teacher-class-top">
                         <span>🏫</span>
-                        <small>SECTION {classItem.section}</small>
+                        <small>
+                          {t("SECTION", "ವಿಭಾಗ")} {classItem.section}
+                        </small>
                       </div>
 
                       <h2>{classItem.name}</h2>
-                      <p>Primary School</p>
+                      <p>{t("Primary School", "ಪ್ರಾಥಮಿಕ ಶಾಲೆ")}</p>
 
                       <div className="teacher-class-students">
                         <strong>
@@ -1777,13 +2007,18 @@ async function saveSubmissionReview() {
                             ).length
                           }
                         </strong>
-                        <span>Assigned Students</span>
+                        <span>{t("Assigned Students", "ನಿಯೋಜಿತ ವಿದ್ಯಾರ್ಥಿಗಳು")}</span>
                       </div>
 
                       <div className="teacher-class-subjects">
-                        <strong>Subjects</strong>
+                        <strong>{t("Content", "ಪಠ್ಯ")}</strong>
                         <div>
-                          <span>Subject details not configured</span>
+                          <span>
+                            {lessons.filter((l) => l.classId === classItem.id).length}{" "}
+                            {t("lessons", "ಪಾಠಗಳು")} ·{" "}
+                            {assignments.filter((a) => a.classId === classItem.id).length}{" "}
+                            {t("assignments", "ಕಾರ್ಯಗಳು")}
+                          </span>
                         </div>
                       </div>
 
@@ -1794,7 +2029,7 @@ async function saveSubmissionReview() {
                           setActive("My Students");
                         }}
                       >
-                        View Students →
+                        {t("View Students →", "ವಿದ್ಯಾರ್ಥಿಗಳನ್ನು ನೋಡಿ →")}
                       </button>
                     </article>
                   ))}
@@ -1805,30 +2040,38 @@ async function saveSubmissionReview() {
         ) : active === "My Students" ? (
           <section className="teacher-students-page">
             <div className="teacher-section-heading">
-              <span>STUDENT MANAGEMENT</span>
-              <h2>My Students</h2>
-              <p>View students assigned to your classrooms.</p>
+              <span>{t("STUDENT MANAGEMENT", "ವಿದ್ಯಾರ್ಥಿ ನಿರ್ವಹಣೆ")}</span>
+              <h2>{t("My Students", "ನನ್ನ ವಿದ್ಯಾರ್ಥಿಗಳು")}</h2>
+              <p>
+                {t(
+                  "View students assigned to your classrooms.",
+                  "ನಿಮ್ಮ ತರಗತಿಗಳಿಗೆ ನಿಯೋಜಿಸಲಾದ ವಿದ್ಯಾರ್ಥಿಗಳನ್ನು ವೀಕ್ಷಿಸಿ."
+                )}
+              </p>
             </div>
 
             <div className="teacher-student-summary">
               <article>
                 <strong>{studentsLoading ? "..." : teacherStudents.length}</strong>
-                <span>Assigned Students</span>
+                <span>{t("Assigned Students", "ನಿಯೋಜಿತ ವಿದ್ಯಾರ್ಥಿಗಳು")}</span>
               </article>
               <article>
                 <strong>{teacherClasses.length}</strong>
-                <span>Assigned Classes</span>
+                <span>{t("Assigned Classes", "ನಿಯೋಜಿತ ತರಗತಿಗಳು")}</span>
               </article>
               <article>
-                <strong>—</strong>
-                <span>Attendance Records</span>
+                <strong>{dailyRecords.length}</strong>
+                <span>{t("Daily Records", "ದೈನಂದಿನ ದಾಖಲೆಗಳು")}</span>
               </article>
             </div>
 
             <div className="teacher-student-controls">
               <input
                 type="text"
-                placeholder="Search student name or email..."
+                placeholder={t(
+                  "Search student name or email...",
+                  "ವಿದ್ಯಾರ್ಥಿಯ ಹೆಸರು ಅಥವಾ ಇಮೇಲ್ ಹುಡುಕಿ..."
+                )}
                 value={studentSearch}
                 onChange={(e) => setStudentSearch(e.target.value)}
               />
@@ -1837,10 +2080,12 @@ async function saveSubmissionReview() {
                 value={studentClassFilter}
                 onChange={(e) => setStudentClassFilter(e.target.value)}
               >
-                <option value="All Classes">All Classes</option>
+                <option value="All Classes">
+                  {t("All Classes", "ಎಲ್ಲಾ ತರಗತಿಗಳು")}
+                </option>
                 {teacherClasses.map((item) => (
                   <option key={item.id} value={item.id}>
-                    {item.name} - Section {item.section}
+                    {item.name} - {t("Section", "ವಿಭಾಗ")} {item.section}
                   </option>
                 ))}
               </select>
@@ -1850,49 +2095,79 @@ async function saveSubmissionReview() {
               <table className="teacher-student-table">
                 <thead>
                   <tr>
-                    <th>Student Name</th>
-                    <th>Email Address</th>
-                    <th>Class</th>
-                    <th>Attendance</th>
-                    <th>Learning Status</th>
+                    <th>{t("Student Name", "ವಿದ್ಯಾರ್ಥಿಯ ಹೆಸರು")}</th>
+                    <th>{t("Email Address", "ಇಮೇಲ್ ವಿಳಾಸ")}</th>
+                    <th>{t("Class", "ತರಗತಿ")}</th>
+                    <th>{t("Latest Attendance", "ಇತ್ತೀಚಿನ ಹಾಜರಾತಿ")}</th>
+                    <th>{t("Submissions", "ಸಲ್ಲಿಕೆಗಳು")}</th>
                   </tr>
                 </thead>
 
                 <tbody>
                   {studentsLoading ? (
                     <tr>
-                      <td colSpan={5}>Loading students...</td>
+                      <td colSpan={5}>
+                        {t("Loading students...", "ವಿದ್ಯಾರ್ಥಿಗಳನ್ನು ಲೋಡ್ ಮಾಡಲಾಗುತ್ತಿದೆ...")}
+                      </td>
                     </tr>
                   ) : studentsError ? (
                     <tr>
                       <td colSpan={5}>{studentsError}</td>
                     </tr>
                   ) : filteredStudents.length > 0 ? (
-                    filteredStudents.map((student) => (
-                      <tr key={student.id}>
-                        <td>
-                          <strong>{student.name}</strong>
-                        </td>
-                        <td>{student.email}</td>
-                        <td>
-                          {student.className} - Section {student.section}
-                        </td>
-                        <td>
-                          <span className="teacher-status">Not recorded</span>
-                        </td>
-                        <td>
-                          <span className="teacher-progress-status">
-                            Not available
-                          </span>
-                        </td>
-                      </tr>
-                    ))
+                    filteredStudents.map((student) => {
+                      const latestRecord = dailyRecords.find(
+                        (r) => r.studentId === student.studentId
+                      );
+                      const studentSubCount = teacherSubmissions.filter(
+                        (s) => s.studentId === student.studentId
+                      ).length;
+                      const attendanceLabel =
+                        latestRecord?.attendance === "Present"
+                          ? t("Present", "ಹಾಜರು")
+                          : latestRecord?.attendance === "Absent"
+                            ? t("Absent", "ಗೈರು")
+                            : latestRecord?.attendance === "Late"
+                              ? t("Late", "ತಡವಾಗಿ")
+                              : t("Not recorded", "ದಾಖಲಾಗಿಲ್ಲ");
+
+                      return (
+                        <tr key={student.id}>
+                          <td>
+                            <strong>{student.name}</strong>
+                          </td>
+                          <td>{student.email}</td>
+                          <td>
+                            {student.className} - {t("Section", "ವಿಭಾಗ")}{" "}
+                            {student.section}
+                          </td>
+                          <td>
+                            <span className="teacher-status">
+                              {attendanceLabel}
+                            </span>
+                          </td>
+                          <td>
+                            <span className="teacher-progress-status">
+                              {studentSubCount > 0
+                                ? `${studentSubCount} ${t("submitted", "ಸಲ್ಲಿಸಲಾಗಿದೆ")}`
+                                : t("None yet", "ಇನ್ನೂ ಇಲ್ಲ")}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })
                   ) : (
                     <tr>
                       <td colSpan={5}>
                         {teacherStudents.length === 0
-                          ? "No students have been assigned to your classes yet."
-                          : "No students match your search."}
+                          ? t(
+                              "No students have been assigned to your classes yet.",
+                              "ನಿಮ್ಮ ತರಗತಿಗಳಿಗೆ ಇನ್ನೂ ಯಾವುದೇ ವಿದ್ಯಾರ್ಥಿಗಳನ್ನು ನಿಯೋಜಿಸಲಾಗಿಲ್ಲ."
+                            )
+                          : t(
+                              "No students match your search.",
+                              "ನಿಮ್ಮ ಹುಡುಕಾಟಕ್ಕೆ ಯಾವುದೇ ವಿದ್ಯಾರ್ಥಿಗಳು ಹೊಂದಿಕೆಯಾಗುತ್ತಿಲ್ಲ."
+                            )}
                       </td>
                     </tr>
                   )}
@@ -1901,20 +2176,30 @@ async function saveSubmissionReview() {
             </div>
 
             <p className="teacher-section-heading">
-              Student details are retrieved from your school's database.
+              {t(
+                "Student details are retrieved from your school's database.",
+                "ವಿದ್ಯಾರ್ಥಿ ವಿವರಗಳನ್ನು ನಿಮ್ಮ ಶಾಲೆಯ ಡೇಟಾಬೇಸ್‌ನಿಂದ ಪಡೆಯಲಾಗಿದೆ."
+              )}
             </p>
           </section>
         ) : active === "Manage Lessons" ? (
           <section className="teacher-lessons-page">
             <div className="teacher-section-heading">
-              <span>CONTENT MANAGEMENT</span>
-              <h2>Manage Lessons</h2>
-              <p>Create and organize lessons for your students.</p>
+              <span>{t("CONTENT MANAGEMENT", "ಪಠ್ಯ ನಿರ್ವಹಣೆ")}</span>
+              <h2>{t("Manage Lessons", "ಪಾಠಗಳನ್ನು ನಿರ್ವಹಿಸಿ")}</h2>
+              <p>
+                {t(
+                  "Create and organize lessons for your students.",
+                  "ನಿಮ್ಮ ವಿದ್ಯಾರ್ಥಿಗಳಿಗಾಗಿ ಪಾಠಗಳನ್ನು ರಚಿಸಿ ಮತ್ತು ಸಂಘಟಿಸಿ."
+                )}
+              </p>
             </div>
 
             <div className="teacher-lesson-form">
               <h3>
-                {editingLessonId ? "✏️ Edit Lesson" : "➕ Create New Lesson"}
+                {editingLessonId
+                  ? `✏️ ${t("Edit Lesson", "ಪಾಠವನ್ನು ಸಂಪಾದಿಸಿ")}`
+                  : `➕ ${t("Create New Lesson", "ಹೊಸ ಪಾಠವನ್ನು ರಚಿಸಿ")}`}
               </h3>
 
               <form
@@ -1929,12 +2214,22 @@ async function saveSubmissionReview() {
                     !lessonClass ||
                     !lessonSubjectId
                   ) {
-                    setLessonError("Please complete all required fields.");
+                    setLessonError(
+                      t(
+                        "Please complete all required fields.",
+                        "ದಯವಿಟ್ಟು ಎಲ್ಲಾ ಅಗತ್ಯ ಕ್ಷೇತ್ರಗಳನ್ನು ಭರ್ತಿ ಮಾಡಿ."
+                      )
+                    );
                     return;
                   }
 
                   if (!schoolId || !teacherId) {
-                    setLessonError("Teacher profile information is missing.");
+                    setLessonError(
+                      t(
+                        "Teacher profile information is missing.",
+                        "ಶಿಕ್ಷಕರ ಪ್ರೊಫೈಲ್ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ."
+                      )
+                    );
                     return;
                   }
 
@@ -1961,14 +2256,24 @@ async function saveSubmissionReview() {
                         .eq("created_by", teacherId);
 
                       if (error) throw error;
-                      setLessonSuccess("Lesson updated successfully.");
+                      setLessonSuccess(
+                        t(
+                          "Lesson updated successfully.",
+                          "ಪಾಠವನ್ನು ಯಶಸ್ವಿಯಾಗಿ ನವೀಕರಿಸಲಾಗಿದೆ."
+                        )
+                      );
                     } else {
                       const { error } = await supabase
                         .from("lessons")
                         .insert([lessonData]);
 
                       if (error) throw error;
-                      setLessonSuccess("Lesson saved successfully.");
+                      setLessonSuccess(
+                        t(
+                          "Lesson saved successfully.",
+                          "ಪಾಠವನ್ನು ಯಶಸ್ವಿಯಾಗಿ ಉಳಿಸಲಾಗಿದೆ."
+                        )
+                      );
                     }
 
                     const { data, error: fetchError } = await supabase
@@ -2047,39 +2352,50 @@ async function saveSubmissionReview() {
                     setLessonDescription("");
                   } catch (error: any) {
                     console.error("Lesson saving error:", error);
-                    setLessonError(error?.message || "Unable to save lesson.");
+                    setLessonError(
+                      error?.message ||
+                        t(
+                          "Unable to save lesson.",
+                          "ಪಾಠವನ್ನು ಉಳಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ."
+                        )
+                    );
                   } finally {
                     setLessonSaving(false);
                   }
                 }}
               >
-                <label>Lesson Title</label>
+                <label>{t("Lesson Title", "ಪಾಠದ ಶೀರ್ಷಿಕೆ")}</label>
                 <input
                   value={lessonTitle}
                   onChange={(e) => setLessonTitle(e.target.value)}
-                  placeholder="Enter lesson title"
+                  placeholder={t(
+                    "Enter lesson title",
+                    "ಪಾಠದ ಶೀರ್ಷಿಕೆಯನ್ನು ನಮೂದಿಸಿ"
+                  )}
                   required
                 />
 
                 <div className="teacher-lesson-fields">
                   <div>
-                    <label>Select Class</label>
+                    <label>{t("Select Class", "ತರಗತಿಯನ್ನು ಆಯ್ಕೆಮಾಡಿ")}</label>
                     <select
                       value={lessonClass}
                       onChange={(e) => setLessonClass(e.target.value)}
                       required
                     >
-                      <option value="">Select Class</option>
+                      <option value="">
+                        {t("Select Class", "ತರಗತಿಯನ್ನು ಆಯ್ಕೆಮಾಡಿ")}
+                      </option>
                       {teacherClasses.map((item) => (
                         <option key={item.id} value={item.id}>
-                          {item.name} - Section {item.section}
+                          {item.name} - {t("Section", "ವಿಭಾಗ")} {item.section}
                         </option>
                       ))}
                     </select>
                   </div>
 
                   <div>
-                    <label>Subject</label>
+                    <label>{t("Subject", "ವಿಷಯ")}</label>
                     <select
                       value={lessonSubjectId}
                       onChange={(e) => setLessonSubjectId(e.target.value)}
@@ -2090,8 +2406,8 @@ async function saveSubmissionReview() {
                     >
                       <option value="">
                         {lessonSubjectsLoading
-                          ? "Loading subjects..."
-                          : "Select Subject"}
+                          ? t("Loading subjects...", "ವಿಷಯಗಳನ್ನು ಲೋಡ್ ಮಾಡಲಾಗುತ್ತಿದೆ...")
+                          : t("Select Subject", "ವಿಷಯವನ್ನು ಆಯ್ಕೆಮಾಡಿ")}
                       </option>
                       {lessonSubjects.map((subject) => (
                         <option key={subject.id} value={subject.id}>
@@ -2102,22 +2418,25 @@ async function saveSubmissionReview() {
                   </div>
 
                   <div>
-                    <label>Language</label>
+                    <label>{t("Language", "ಭಾಷೆ")}</label>
                     <select
                       value={lessonLanguage}
                       onChange={(e) => setLessonLanguage(e.target.value)}
                     >
-                      <option>English</option>
-                      <option>Kannada</option>
+                      <option value="English">English</option>
+                      <option value="Kannada">ಕನ್ನಡ (Kannada)</option>
                     </select>
                   </div>
                 </div>
 
-                <label>Lesson Description</label>
+                <label>{t("Lesson Description", "ಪಾಠದ ವಿವರಣೆ")}</label>
                 <textarea
                   value={lessonDescription}
                   onChange={(e) => setLessonDescription(e.target.value)}
-                  placeholder="Write a short lesson description..."
+                  placeholder={t(
+                    "Write a short lesson description...",
+                    "ಪಾಠದ ಸಂಕ್ಷಿಪ್ತ ವಿವರಣೆಯನ್ನು ಬರೆಯಿರಿ..."
+                  )}
                   rows={4}
                 />
 
@@ -2137,10 +2456,10 @@ async function saveSubmissionReview() {
                   }
                 >
                   {lessonSaving
-                    ? "Saving..."
+                    ? t("Saving...", "ಉಳಿಸಲಾಗುತ್ತಿದೆ...")
                     : editingLessonId
-                      ? "Update Lesson"
-                      : "Create Lesson"}
+                      ? t("Update Lesson", "ಪಾಠವನ್ನು ನವೀಕರಿಸಿ")
+                      : t("Create Lesson", "ಪಾಠ ರಚಿಸಿ")}
                 </button>
 
                 {editingLessonId && (
@@ -2154,26 +2473,41 @@ async function saveSubmissionReview() {
                       setLessonSuccess("");
                     }}
                   >
-                    Cancel Edit
+                    {t("Cancel Edit", "ಸಂಪಾದನೆ ರದ್ದುಮಾಡಿ")}
                   </button>
                 )}
               </form>
             </div>
 
             <div className="teacher-created-lessons">
-              <h3>Created Lessons ({lessons.length})</h3>
+              <h3>
+                {t("Created Lessons", "ರಚಿಸಿದ ಪಾಠಗಳು")} ({lessons.length})
+              </h3>
 
               {lessonsLoading ? (
-                <p>Loading saved lessons...</p>
+                <p>
+                  {t(
+                    "Loading saved lessons...",
+                    "ಉಳಿಸಿದ ಪಾಠಗಳನ್ನು ಲೋಡ್ ಮಾಡಲಾಗುತ್ತಿದೆ..."
+                  )}
+                </p>
               ) : lessons.length === 0 ? (
-                <p>No lessons created yet. Create your first lesson above.</p>
+                <p>
+                  {t(
+                    "No lessons created yet. Create your first lesson above.",
+                    "ಇನ್ನೂ ಯಾವುದೇ ಪಾಠಗಳನ್ನು ರಚಿಸಿಲ್ಲ. ಮೇಲೆ ನಿಮ್ಮ ಮೊದಲ ಪಾಠವನ್ನು ರಚಿಸಿ."
+                  )}
+                </p>
               ) : (
                 <div className="teacher-created-lesson-grid">
                   {lessons.map((lesson) => (
                     <article key={lesson.id}>
                       <span>📚 {lesson.subject}</span>
                       <h3>{lesson.title}</h3>
-                      <p>{lesson.description || "No description added."}</p>
+                      <p>
+                        {lesson.description ||
+                          t("No description added.", "ಯಾವುದೇ ವಿವರಣೆ ಸೇರಿಸಿಲ್ಲ.")}
+                      </p>
                       <small>
                         {lesson.className} · {lesson.language}
                       </small>
@@ -2199,7 +2533,7 @@ async function saveSubmissionReview() {
                             window.scrollTo({ top: 0, behavior: "smooth" });
                           }}
                         >
-                          Edit
+                          {t("Edit", "ಸಂಪಾದಿಸಿ")}
                         </button>
 
                         <button
@@ -2207,7 +2541,10 @@ async function saveSubmissionReview() {
                           disabled={lessonDeletingId === lesson.id}
                           onClick={async () => {
                             const confirmed = window.confirm(
-                              "Are you sure you want to delete this lesson?"
+                              t(
+                                "Are you sure you want to delete this lesson?",
+                                "ಈ ಪಾಠವನ್ನು ಅಳಿಸಲು ನೀವು ಖಚಿತವಾಗಿದ್ದೀರಾ?"
+                              )
                             );
 
                             if (!confirmed) return;
@@ -2238,11 +2575,20 @@ async function saveSubmissionReview() {
                                 setLessonDescription("");
                               }
 
-                              setLessonSuccess("Lesson deleted successfully.");
+                              setLessonSuccess(
+                                t(
+                                  "Lesson deleted successfully.",
+                                  "ಪಾಠವನ್ನು ಯಶಸ್ವಿಯಾಗಿ ಅಳಿಸಲಾಗಿದೆ."
+                                )
+                              );
                             } catch (error: any) {
                               console.error("Lesson deletion error:", error);
                               setLessonError(
-                                error?.message || "Unable to delete lesson."
+                                error?.message ||
+                                  t(
+                                    "Unable to delete lesson.",
+                                    "ಪಾಠವನ್ನು ಅಳಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ."
+                                  )
                               );
                             } finally {
                               setLessonDeletingId(null);
@@ -2250,8 +2596,8 @@ async function saveSubmissionReview() {
                           }}
                         >
                           {lessonDeletingId === lesson.id
-                            ? "Deleting..."
-                            : "Delete"}
+                            ? t("Deleting...", "ಅಳಿಸಲಾಗುತ್ತಿದೆ...")
+                            : t("Delete", "ಅಳಿಸಿ")}
                         </button>
                       </div>
                     </article>
@@ -2263,27 +2609,38 @@ async function saveSubmissionReview() {
         ) : active === "Learning Materials" ? (
           <section className="teacher-materials-page">
             <div className="teacher-section-heading">
-              <span>RESOURCE MANAGEMENT</span>
-              <h2>Learning Materials</h2>
-              <p>Upload and organize PDF notes and video lessons.</p>
+              <span>{t("RESOURCE MANAGEMENT", "ಸಂಪನ್ಮೂಲ ನಿರ್ವಹಣೆ")}</span>
+              <h2>{t("Learning Materials", "ಕಲಿಕಾ ಸಾಮಗ್ರಿಗಳು")}</h2>
+              <p>
+                {t(
+                  "Upload and organize PDF notes and video lessons.",
+                  "PDF ಟಿಪ್ಪಣಿಗಳು ಮತ್ತು ವೀಡಿಯೊ ಪಾಠಗಳನ್ನು ಅಪ್‌ಲೋಡ್ ಮಾಡಿ ಮತ್ತು ಸಂಘಟಿಸಿ."
+                )}
+              </p>
             </div>
 
             <div className="teacher-lesson-form">
-              <h3>➕ Upload Learning Material</h3>
+              <h3>➕ {t("Upload Learning Material", "ಕಲಿಕಾ ಸಾಮಗ್ರಿ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ")}</h3>
 
-              <form onSubmit={uploadLearningMaterial}>
-                <label>Material Title</label>
+              <form onSubmit={uploadLearningMaterial} noValidate>
+                <label>{t("Material Title", "ಸಾಮಗ್ರಿಯ ಶೀರ್ಷಿಕೆ")}</label>
                 <input
                   type="text"
-                  placeholder="Enter material title"
+                  placeholder={t(
+                    "Enter material title",
+                    "ಸಾಮಗ್ರಿಯ ಶೀರ್ಷಿಕೆಯನ್ನು ನಮೂದಿಸಿ"
+                  )}
                   value={materialTitle}
                   onChange={(e) => setMaterialTitle(e.target.value)}
                   required
                 />
 
-                <label>Material Description</label>
+                <label>{t("Material Description", "ಸಾಮಗ್ರಿಯ ವಿವರಣೆ")}</label>
                 <textarea
-                  placeholder="Enter a short description"
+                  placeholder={t(
+                    "Enter a short description",
+                    "ಸಂಕ್ಷಿಪ್ತ ವಿವರಣೆಯನ್ನು ನಮೂದಿಸಿ"
+                  )}
                   rows={3}
                   value={materialDescription}
                   onChange={(e) => setMaterialDescription(e.target.value)}
@@ -2291,41 +2648,48 @@ async function saveSubmissionReview() {
 
                 <div className="teacher-lesson-fields">
                   <div>
-                    <label>Material Type</label>
+                    <label>{t("Material Type", "ಸಾಮಗ್ರಿಯ ಪ್ರಕಾರ")}</label>
                     <select
                       value={materialType}
                       onChange={(e) => setMaterialType(e.target.value)}
                     >
-                      <option value="PDF">PDF Notes</option>
-                      <option value="Video">Video Lesson</option>
+                      <option value="PDF">{t("PDF Notes", "PDF ಟಿಪ್ಪಣಿಗಳು")}</option>
+                      <option value="Video">{t("Video Lesson", "ವೀಡಿಯೊ ಪಾಠ")}</option>
                     </select>
                   </div>
 
                   <div>
-                    <label>Class</label>
+                    <label>{t("Class", "ತರಗತಿ")}</label>
                     <select
                       value={materialClass}
                       onChange={(e) => setMaterialClass(e.target.value)}
                       required
                     >
-                      <option value="">Select Class</option>
+                      <option value="">
+                        {t("Select Class", "ತರಗತಿಯನ್ನು ಆಯ್ಕೆಮಾಡಿ")}
+                      </option>
                       {teacherClasses.map((cls) => (
                         <option key={cls.id} value={cls.id}>
-                          {cls.name} - Section {cls.section}
+                          {cls.name} - {t("Section", "ವಿಭಾಗ")} {cls.section}
                         </option>
                       ))}
                     </select>
                   </div>
 
                   <div>
-                    <label>Subject</label>
+                    <label>{t("Subject", "ವಿಷಯ")}</label>
                     <select
                       value={materialSubjectId}
                       onChange={(e) => setMaterialSubjectId(e.target.value)}
-                      required
-                      disabled={materialSubjects.length === 0}
                     >
-                      <option value="">Select Subject</option>
+                      <option value="">
+                        {materialSubjects.length === 0
+                          ? t(
+                              "No subjects available (Optional)",
+                              "ವಿಷಯಗಳು ಲಭ್ಯವಿಲ್ಲ (ಐಚ್ಛಿಕ)"
+                            )
+                          : t("Select Subject", "ವಿಷಯವನ್ನು ಆಯ್ಕೆಮಾಡಿ")}
+                      </option>
                       {materialSubjects.map((subject) => (
                         <option key={subject.id} value={subject.id}>
                           {subject.subject_name}
@@ -2335,32 +2699,43 @@ async function saveSubmissionReview() {
                   </div>
 
                   <div>
-                    <label>Language</label>
+                    <label>{t("Language", "ಭಾಷೆ")}</label>
                     <select
                       value={materialLanguage}
                       onChange={(e) => setMaterialLanguage(e.target.value)}
                     >
-                      <option>English</option>
-                      <option>Kannada</option>
+                      <option value="English">English</option>
+                      <option value="Kannada">ಕನ್ನಡ (Kannada)</option>
                     </select>
                   </div>
                 </div>
 
-                <label>Select PDF or Video File (Maximum 50 MB)</label>
+                <label>
+                  {t(
+                    "Select PDF or Video File (Maximum 50 MB)",
+                    "PDF ಅಥವಾ ವೀಡಿಯೊ ಫೈಲ್ ಆಯ್ಕೆಮಾಡಿ (ಗರಿಷ್ಠ 50 MB)"
+                  )}
+                </label>
                 <input
                   id="learning-material-file"
                   type="file"
                   accept=".pdf,.mp4,.webm,application/pdf,video/mp4,video/webm"
                   onChange={(e) => {
-                    setMaterialFile(e.target.files?.[0] || null);
+                    const selected = e.target.files?.[0] || null;
+                    setMaterialFile(selected);
                     setMaterialError("");
+                    if (selected) {
+                      const detected = resolveMaterialFileType(selected);
+                      if (detected) {
+                        setMaterialType(detected.kind);
+                      }
+                    }
                   }}
-                  required
                 />
 
                 {materialFile && (
                   <p>
-                    Selected: {materialFile.name} (
+                    {t("Selected", "ಆಯ್ಕೆಮಾಡಲಾಗಿದೆ")}: {materialFile.name} (
                     {(materialFile.size / (1024 * 1024)).toFixed(2)} MB)
                   </p>
                 )}
@@ -2375,30 +2750,43 @@ async function saveSubmissionReview() {
 
                 <button
                   type="submit"
-                  disabled={
-                    materialUploading ||
-                    teacherClasses.length === 0 ||
-                    materialSubjects.length === 0
-                  }
+                  disabled={materialUploading}
                 >
-                  {materialUploading ? "Uploading..." : "Upload Material"}
+                  {materialUploading
+                    ? t("Uploading...", "ಅಪ್‌ಲೋಡ್ ಆಗುತ್ತಿದೆ...")
+                    : t("Upload Material", "ಸಾಮಗ್ರಿ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ")}
                 </button>
               </form>
             </div>
 
             <div className="teacher-created-lessons">
-              <h3>Uploaded Materials ({materials.length})</h3>
+              <h3>
+                {t("Uploaded Materials", "ಅಪ್‌ಲೋಡ್ ಮಾಡಿದ ಸಾಮಗ್ರಿಗಳು")} ({materials.length})
+              </h3>
 
               {materialsLoading ? (
-                <p>Loading learning materials...</p>
+                <p>
+                  {t(
+                    "Loading learning materials...",
+                    "ಕಲಿಕಾ ಸಾಮಗ್ರಿಗಳನ್ನು ಲೋಡ್ ಮಾಡಲಾಗುತ್ತಿದೆ..."
+                  )}
+                </p>
               ) : materials.length === 0 ? (
-                <p>No learning materials uploaded yet.</p>
+                <p>
+                  {t(
+                    "No learning materials uploaded yet.",
+                    "ಇನ್ನೂ ಯಾವುದೇ ಕಲಿಕಾ ಸಾಮಗ್ರಿಗಳನ್ನು ಅಪ್‌ಲೋಡ್ ಮಾಡಿಲ್ಲ."
+                  )}
+                </p>
               ) : (
                 <div className="teacher-created-lesson-grid">
                   {materials.map((material) => (
                     <article key={material.id}>
                       <span>
-                        {material.type === "PDF" ? "📄" : "🎥"} {material.type}
+                        {material.type === "PDF" ? "📄" : "🎥"}{" "}
+                        {material.type === "PDF"
+                          ? t("PDF", "PDF")
+                          : t("Video", "ವೀಡಿಯೊ")}
                       </span>
 
                       <h3>{material.title}</h3>
@@ -2421,7 +2809,7 @@ async function saveSubmissionReview() {
                           type="button"
                           onClick={() => openLearningMaterial(material)}
                         >
-                          View Material
+                          {t("View Material", "ಸಾಮಗ್ರಿ ನೋಡಿ")}
                         </button>
 
                         <button
@@ -2430,8 +2818,8 @@ async function saveSubmissionReview() {
                           onClick={() => deleteLearningMaterial(material)}
                         >
                           {materialDeletingId === material.id
-                            ? "Deleting..."
-                            : "Delete"}
+                            ? t("Deleting...", "ಅಳಿಸಲಾಗುತ್ತಿದೆ...")
+                            : t("Delete", "ಅಳಿಸಿ")}
                         </button>
                       </div>
                     </article>
@@ -2443,27 +2831,38 @@ async function saveSubmissionReview() {
         ) : active === "Tests & Assignments" ? (
           <section className="teacher-assignments-page">
             <div className="teacher-section-heading">
-              <span>ASSESSMENT MANAGEMENT</span>
-              <h2>Tests & Assignments</h2>
-              <p>Create assignments and track upcoming assessments.</p>
+              <span>{t("ASSESSMENT MANAGEMENT", "ಮೌಲ್ಯಮಾಪನ ನಿರ್ವಹಣೆ")}</span>
+              <h2>{t("Tests & Assignments", "ಪರೀಕ್ಷೆಗಳು ಮತ್ತು ಕಾರ್ಯಗಳು")}</h2>
+              <p>
+                {t(
+                  "Create assignments and track upcoming assessments.",
+                  "ಕಾರ್ಯಗಳನ್ನು ರಚಿಸಿ ಮತ್ತು ಮುಂಬರುವ ಮೌಲ್ಯಮಾಪನಗಳನ್ನು ಟ್ರ್ಯಾಕ್ ಮಾಡಿ."
+                )}
+              </p>
             </div>
 
             <div className="teacher-lesson-form">
-              <h3>➕ Create New Assignment</h3>
+              <h3>➕ {t("Create New Assignment", "ಹೊಸ ಕಾರ್ಯವನ್ನು ರಚಿಸಿ")}</h3>
 
               <form onSubmit={createAssignment}>
-                <label>Assignment Title</label>
+                <label>{t("Assignment Title", "ಕಾರ್ಯದ ಶೀರ್ಷಿಕೆ")}</label>
                 <input
                   type="text"
-                  placeholder="Enter assignment title"
+                  placeholder={t(
+                    "Enter assignment title",
+                    "ಕಾರ್ಯದ ಶೀರ್ಷಿಕೆಯನ್ನು ನಮೂದಿಸಿ"
+                  )}
                   value={assignmentTitle}
                   onChange={(e) => setAssignmentTitle(e.target.value)}
                   required
                 />
 
-                <label>Assignment Description</label>
+                <label>{t("Assignment Description", "ಕಾರ್ಯದ ವಿವರಣೆ")}</label>
                 <textarea
-                  placeholder="Enter assignment instructions (optional)"
+                  placeholder={t(
+                    "Enter assignment instructions (optional)",
+                    "ಕಾರ್ಯದ ಸೂಚನೆಗಳನ್ನು ನಮೂದಿಸಿ (ಐಚ್ಛಿಕ)"
+                  )}
                   rows={3}
                   value={assignmentDescription}
                   onChange={(e) =>
@@ -2473,23 +2872,25 @@ async function saveSubmissionReview() {
 
                 <div className="teacher-lesson-fields">
                   <div>
-                    <label>Select Class</label>
+                    <label>{t("Select Class", "ತರಗತಿಯನ್ನು ಆಯ್ಕೆಮಾಡಿ")}</label>
                     <select
                       value={assignmentClass}
                       onChange={(e) => setAssignmentClass(e.target.value)}
                       required
                     >
-                      <option value="">Select Class</option>
+                      <option value="">
+                        {t("Select Class", "ತರಗತಿಯನ್ನು ಆಯ್ಕೆಮಾಡಿ")}
+                      </option>
                       {teacherClasses.map((cls) => (
                         <option key={cls.id} value={cls.id}>
-                          {cls.name} - Section {cls.section}
+                          {cls.name} - {t("Section", "ವಿಭಾಗ")} {cls.section}
                         </option>
                       ))}
                     </select>
                   </div>
 
                   <div>
-                    <label>Select Subject</label>
+                    <label>{t("Select Subject", "ವಿಷಯವನ್ನು ಆಯ್ಕೆಮಾಡಿ")}</label>
                     <select
                       value={assignmentSubject}
                       onChange={(e) => setAssignmentSubject(e.target.value)}
@@ -2500,8 +2901,8 @@ async function saveSubmissionReview() {
                     >
                       <option value="">
                         {assignmentSubjects.length === 0
-                          ? "No subjects available"
-                          : "Select Subject"}
+                          ? t("No subjects available", "ಯಾವುದೇ ವಿಷಯಗಳು ಲಭ್ಯವಿಲ್ಲ")
+                          : t("Select Subject", "ವಿಷಯವನ್ನು ಆಯ್ಕೆಮಾಡಿ")}
                       </option>
                       {assignmentSubjects.map((subject) => (
                         <option key={subject.id} value={subject.id}>
@@ -2512,7 +2913,7 @@ async function saveSubmissionReview() {
                   </div>
 
                   <div>
-                    <label>Due Date</label>
+                    <label>{t("Due Date", "ಕೊನೆಯ ದಿನಾಂಕ")}</label>
                     <input
                       type="date"
                       value={assignmentDueDate}
@@ -2522,11 +2923,11 @@ async function saveSubmissionReview() {
                   </div>
 
                   <div>
-                    <label>Maximum Marks</label>
+                    <label>{t("Maximum Marks", "ಗರಿಷ್ಠ ಅಂಕಗಳು")}</label>
                     <input
                       type="number"
                       min="1"
-                      placeholder="Maximum marks"
+                      placeholder={t("Maximum marks", "ಗರಿಷ್ಠ ಅಂಕಗಳು")}
                       value={assignmentMarks}
                       onChange={(e) => setAssignmentMarks(e.target.value)}
                       required
@@ -2552,87 +2953,129 @@ async function saveSubmissionReview() {
                     assignmentSubjects.length === 0
                   }
                 >
-                  {assignmentSaving ? "Saving..." : "Create Assignment"}
+                  {assignmentSaving
+                    ? t("Saving...", "ಉಳಿಸಲಾಗುತ್ತಿದೆ...")
+                    : t("Create Assignment", "ಕಾರ್ಯ ರಚಿಸಿ")}
                 </button>
               </form>
             </div>
 
             <div className="teacher-created-lessons">
-              <h3>Created Assignments ({assignments.length})</h3>
+              <h3>
+                {t("Created Assignments", "ರಚಿಸಿದ ಕಾರ್ಯಗಳು")} ({assignments.length})
+              </h3>
 
               {assignmentsLoading ? (
-                <p>Loading saved assignments...</p>
+                <p>
+                  {t(
+                    "Loading saved assignments...",
+                    "ಉಳಿಸಿದ ಕಾರ್ಯಗಳನ್ನು ಲೋಡ್ ಮಾಡಲಾಗುತ್ತಿದೆ..."
+                  )}
+                </p>
               ) : assignmentError ? (
                 <p style={{ color: "#dc2626", whiteSpace: "pre-wrap" }}>
                   {assignmentError}
                 </p>
               ) : assignments.length === 0 ? (
-                <p>No assignments created yet.</p>
+                <p>
+                  {t(
+                    "No assignments created yet.",
+                    "ಇನ್ನೂ ಯಾವುದೇ ಕಾರ್ಯಗಳನ್ನು ರಚಿಸಲಾಗಿಲ್ಲ."
+                  )}
+                </p>
               ) : (
                 <div className="teacher-created-lesson-grid">
                   {assignments.map((assignment) => (
                     <article key={assignment.id}>
                       <span>📝 {assignment.subject}</span>
                       <h3>{assignment.title}</h3>
-                      <p>{assignment.description || "No description added."}</p>
+                      <p>
+                        {assignment.description ||
+                          t("No description added.", "ಯಾವುದೇ ವಿವರಣೆ ಸೇರಿಸಿಲ್ಲ.")}
+                      </p>
                       <p>{assignment.className}</p>
                       <small>
-                        Due: {assignment.dueDate} · Maximum Marks:{" "}
+                        {t("Due", "ಕೊನೆಯ ದಿನಾಂಕ")}:{" "}
+                        {new Date(assignment.dueDate).toLocaleDateString(
+                          dateLocale,
+                          { day: "2-digit", month: "short", year: "numeric" }
+                        )}{" "}
+                        · {t("Maximum Marks", "ಗರಿಷ್ಠ ಅಂಕಗಳು")}:{" "}
                         {assignment.maxMarks}
                       </small>
                     </article>
                   ))}
                 </div>
               )}
-           
             </div>
 
             {/* STUDENT SUBMISSIONS AND MARKS REVIEW */}
             <div className="teacher-created-lessons">
               <h3>
-                Student Submissions ({teacherSubmissions.length})
+                {t("Student Submissions", "ವಿದ್ಯಾರ್ಥಿಗಳ ಸಲ್ಲಿಕೆಗಳು")} (
+                {teacherSubmissions.length})
               </h3>
 
               {submissionsLoading ? (
-                <p>Loading student submissions...</p>
+                <p>
+                  {t(
+                    "Loading student submissions...",
+                    "ವಿದ್ಯಾರ್ಥಿ ಸಲ್ಲಿಕೆಗಳನ್ನು ಲೋಡ್ ಮಾಡಲಾಗುತ್ತಿದೆ..."
+                  )}
+                </p>
               ) : submissionsError ? (
                 <p style={{ color: "#dc2626" }}>{submissionsError}</p>
               ) : teacherSubmissions.length === 0 ? (
-                <p>No student submissions received yet.</p>
+                <p>
+                  {t(
+                    "No student submissions received yet.",
+                    "ಇನ್ನೂ ಯಾವುದೇ ವಿದ್ಯಾರ್ಥಿ ಸಲ್ಲಿಕೆಗಳು ಬಂದಿಲ್ಲ."
+                  )}
+                </p>
               ) : (
                 <div className="teacher-created-lesson-grid">
                   {teacherSubmissions.map((submission) => (
                     <article key={submission.id}>
-                      <span>📩 {submission.status}</span>
+                      <span>
+                        📩{" "}
+                        {submission.status === "Reviewed"
+                          ? t("Reviewed", "ಪರಿಶೀಲಿಸಲಾಗಿದೆ")
+                          : t("Submitted", "ಸಲ್ಲಿಸಲಾಗಿದೆ")}
+                      </span>
 
                       <h3>{submission.studentName}</h3>
 
                       <p>
-                        Assignment: {submission.assignmentTitle}
+                        {t("Assignment", "ಕಾರ್ಯ")}: {submission.assignmentTitle}
                       </p>
 
                       <p>
                         {submission.submissionText ||
-                          "No written answer provided."}
+                          t(
+                            "No written answer provided.",
+                            "ಯಾವುದೇ ಲಿಖಿತ ಉತ್ತರವನ್ನು ನೀಡಿಲ್ಲ."
+                          )}
                       </p>
 
                       <small>
-                        Submitted:{" "}
+                        {t("Submitted", "ಸಲ್ಲಿಸಿದ ದಿನಾಂಕ")}:{" "}
                         {submission.submittedAt
                           ? new Date(
                               submission.submittedAt
-                            ).toLocaleString()
-                          : "Date unavailable"}
+                            ).toLocaleString(dateLocale)
+                          : t("Date unavailable", "ದಿನಾಂಕ ಲಭ್ಯವಿಲ್ಲ")}
                       </small>
 
                       {submission.status === "Reviewed" && (
                         <>
                           <p>
-                            Marks: {submission.marksObtained} /{" "}
+                            {t("Marks", "ಅಂಕಗಳು")}: {submission.marksObtained} /{" "}
                             {submission.maxMarks}
                           </p>
                           <p>
-                            Feedback: {submission.feedback || "No feedback"}
+                            {t("Feedback", "ಪ್ರತಿಕ್ರಿಯೆ")}:{" "}
+                            {submission.feedback ||
+                              t("No feedback", "ಪ್ರತಿಕ್ರಿಯೆ ಇಲ್ಲ")}
                           </p>
                         </>
                       )}
@@ -2652,8 +3095,8 @@ async function saveSubmissionReview() {
                         }}
                       >
                         {submission.status === "Reviewed"
-                          ? "Edit Review"
-                          : "Review Submission"}
+                          ? t("Edit Review", "ಪರಿಶೀಲನೆ ಸಂಪಾದಿಸಿ")
+                          : t("Review Submission", "ಸಲ್ಲಿಕೆ ಪರಿಶೀಲಿಸಿ")}
                       </button>
                     </article>
                   ))}
@@ -2667,18 +3110,18 @@ async function saveSubmissionReview() {
 
             {reviewingSubmission && (
               <div className="teacher-lesson-form">
-                <h3>Review Student Submission</h3>
+                <h3>{t("Review Student Submission", "ವಿದ್ಯಾರ್ಥಿ ಸಲ್ಲಿಕೆಯನ್ನು ಪರಿಶೀಲಿಸಿ")}</h3>
 
                 <p>
-                  Student: {reviewingSubmission.studentName}
+                  {t("Student", "ವಿದ್ಯಾರ್ಥಿ")}: {reviewingSubmission.studentName}
                 </p>
 
                 <p>
-                  Assignment: {reviewingSubmission.assignmentTitle}
+                  {t("Assignment", "ಕಾರ್ಯ")}: {reviewingSubmission.assignmentTitle}
                 </p>
 
                 <p>
-                  Maximum Marks: {reviewingSubmission.maxMarks}
+                  {t("Maximum Marks", "ಗರಿಷ್ಠ ಅಂಕಗಳು")}: {reviewingSubmission.maxMarks}
                 </p>
 
                 <form
@@ -2692,7 +3135,7 @@ async function saveSubmissionReview() {
                     min="0"
                     max={reviewingSubmission.maxMarks}
                     step="1"
-                    placeholder="Enter marks"
+                    placeholder={t("Enter marks", "ಅಂಕಗಳನ್ನು ನಮೂದಿಸಿ")}
                     value={reviewMarks}
                     onChange={(e) => setReviewMarks(e.target.value)}
                     required
@@ -2701,12 +3144,17 @@ async function saveSubmissionReview() {
                   <textarea
                     value={reviewFeedback}
                     onChange={(e) => setReviewFeedback(e.target.value)}
-                    placeholder="Enter feedback for the student..."
+                    placeholder={t(
+                      "Enter feedback for the student...",
+                      "ವಿದ್ಯಾರ್ಥಿಗೆ ಪ್ರತಿಕ್ರಿಯೆಯನ್ನು ನಮೂದಿಸಿ..."
+                    )}
                     rows={4}
                   />
 
                   <button type="submit" disabled={reviewSaving}>
-                    {reviewSaving ? "Saving..." : "Save Review"}
+                    {reviewSaving
+                      ? t("Saving...", "ಉಳಿಸಲಾಗುತ್ತಿದೆ...")
+                      : t("Save Review", "ಪರಿಶೀಲನೆ ಉಳಿಸಿ")}
                   </button>
 
                   <button
@@ -2719,24 +3167,27 @@ async function saveSubmissionReview() {
                     }}
                     disabled={reviewSaving}
                   >
-                    Cancel
+                    {t("Cancel", "ರದ್ದುಮಾಡಿ")}
                   </button>
                 </form>
               </div>
             )}
-
           </section>
         ) : active === "Student Performance" ? (
-
           <section className="teacher-performance-page">
             <div className="teacher-section-heading">
-              <span>ACADEMIC ANALYTICS</span>
-              <h2>Student Performance</h2>
-              <p>Record marks and monitor students' academic progress.</p>
+              <span>{t("ACADEMIC ANALYTICS", "ಶೈಕ್ಷಣಿಕ ವಿಶ್ಲೇಷಣೆ")}</span>
+              <h2>{t("Student Performance", "ವಿದ್ಯಾರ್ಥಿ ಸಾಧನೆ")}</h2>
+              <p>
+                {t(
+                  "Record quick classroom marks during this session, or review persistent assignment scores in Tests & Assignments.",
+                  "ಈ ಸೆಷನ್‌ನಲ್ಲಿ ತ್ವರಿತ ತರಗತಿ ಅಂಕಗಳನ್ನು ದಾಖಲಿಸಿ, ಅಥವಾ ಪರೀಕ್ಷೆಗಳು ಮತ್ತು ಕಾರ್ಯಗಳಲ್ಲಿ ಉಳಿಸಿದ ಕಾರ್ಯ ಅಂಕಗಳನ್ನು ಪರಿಶೀಲಿಸಿ."
+                )}
+              </p>
             </div>
 
             <div className="teacher-lesson-form">
-              <h3>➕ Record Student Marks</h3>
+              <h3>➕ {t("Record Student Marks", "ವಿದ್ಯಾರ್ಥಿ ಅಂಕಗಳನ್ನು ದಾಖಲಿಸಿ")}</h3>
 
               <form
                 onSubmit={(e) => {
@@ -2745,8 +3196,12 @@ async function saveSubmissionReview() {
                   const marks = Number(performanceMarks);
                   const maxMarks = Number(performanceMaxMarks);
 
+                  const selectedStudent = teacherStudents.find(
+                    (student) => student.studentId === performanceStudent
+                  );
+
                   if (
-                    !performanceStudent ||
+                    !selectedStudent ||
                     !performanceMarks ||
                     marks < 0 ||
                     maxMarks <= 0 ||
@@ -2759,7 +3214,7 @@ async function saveSubmissionReview() {
                     ...current,
                     {
                       id: Date.now(),
-                      student: performanceStudent,
+                      student: selectedStudent.name,
                       subject: performanceSubject,
                       assessment: performanceAssessment,
                       marks,
@@ -2778,9 +3233,9 @@ async function saveSubmissionReview() {
                     disabled={teacherStudents.length === 0}
                   >
                     {teacherStudents.map((student) => (
-                      <option key={student.id} value={student.id}>
-  {student.name} - {student.className}
-</option>
+                      <option key={student.id} value={student.studentId}>
+                        {student.name} - {student.className}
+                      </option>
                     ))}
                   </select>
 
@@ -2788,10 +3243,10 @@ async function saveSubmissionReview() {
                     value={performanceSubject}
                     onChange={(e) => setPerformanceSubject(e.target.value)}
                   >
-                    <option>English</option>
-                    <option>Kannada</option>
-                    <option>Mathematics</option>
-                    <option>Science</option>
+                    <option value="English">{t("English", "ಇಂಗ್ಲಿಷ್")}</option>
+                    <option value="Kannada">{t("Kannada", "ಕನ್ನಡ")}</option>
+                    <option value="Mathematics">{t("Mathematics", "ಗಣಿತ")}</option>
+                    <option value="Science">{t("Science", "ವಿಜ್ಞಾನ")}</option>
                   </select>
 
                   <select
@@ -2800,15 +3255,15 @@ async function saveSubmissionReview() {
                       setPerformanceAssessment(e.target.value)
                     }
                   >
-                    <option>Test</option>
-                    <option>Assignment</option>
-                    <option>Quiz</option>
+                    <option value="Test">{t("Test", "ಪರೀಕ್ಷೆ")}</option>
+                    <option value="Assignment">{t("Assignment", "ಕಾರ್ಯ")}</option>
+                    <option value="Quiz">{t("Quiz", "ರಸಪ್ರಶ್ನೆ")}</option>
                   </select>
 
                   <input
                     type="number"
                     min="0"
-                    placeholder="Marks obtained"
+                    placeholder={t("Marks obtained", "ಪಡೆದ ಅಂಕಗಳು")}
                     value={performanceMarks}
                     onChange={(e) => setPerformanceMarks(e.target.value)}
                     required
@@ -2817,7 +3272,7 @@ async function saveSubmissionReview() {
                   <input
                     type="number"
                     min="1"
-                    placeholder="Maximum marks"
+                    placeholder={t("Maximum marks", "ಗರಿಷ್ಠ ಅಂಕಗಳು")}
                     value={performanceMaxMarks}
                     onChange={(e) => setPerformanceMaxMarks(e.target.value)}
                     required
@@ -2825,20 +3280,33 @@ async function saveSubmissionReview() {
                 </div>
 
                 <button type="submit" disabled={teacherStudents.length === 0}>
-                  Save Performance
+                  {t("Add Session Entry", "ಸೆಷನ್ ನಮೂದು ಸೇರಿಸಿ")}
                 </button>
               </form>
 
               {teacherStudents.length === 0 && (
-                <p>No assigned students are available.</p>
+                <p>
+                  {t(
+                    "No assigned students are available.",
+                    "ನಿಯೋಜಿತ ವಿದ್ಯಾರ್ಥಿಗಳು ಲಭ್ಯವಿಲ್ಲ."
+                  )}
+                </p>
               )}
             </div>
 
             <div className="teacher-created-lessons">
-              <h3>Performance Records ({performanceRecords.length})</h3>
+              <h3>
+                {t("Session Performance Entries", "ಸೆಷನ್ ಸಾಧನೆ ನಮೂದುಗಳು")} (
+                {performanceRecords.length})
+              </h3>
 
               {performanceRecords.length === 0 ? (
-                <p>No performance records added yet.</p>
+                <p>
+                  {t(
+                    "No session performance entries added yet.",
+                    "ಇನ್ನೂ ಯಾವುದೇ ಸೆಷನ್ ಸಾಧನೆ ನಮೂದುಗಳನ್ನು ಸೇರಿಸಿಲ್ಲ."
+                  )}
+                </p>
               ) : (
                 <div className="teacher-created-lesson-grid">
                   {performanceRecords.map((record) => (
@@ -2847,7 +3315,7 @@ async function saveSubmissionReview() {
                       <h3>{record.student}</h3>
                       <p>{record.assessment}</p>
                       <small>
-                        Marks: {record.marks} / {record.maxMarks} ·{" "}
+                        {t("Marks", "ಅಂಕಗಳು")}: {record.marks} / {record.maxMarks} ·{" "}
                         {Math.round(
                           (record.marks / record.maxMarks) * 100
                         )}
@@ -2862,101 +3330,150 @@ async function saveSubmissionReview() {
         ) : active === "Daily Records" ? (
           <section className="teacher-daily-page">
             <div className="teacher-section-heading">
-              <span>CLASSROOM MANAGEMENT</span>
-              <h2>Daily Records</h2>
-              <p>Maintain attendance and daily learning activities.</p>
+              <span>{t("CLASSROOM MANAGEMENT", "ತರಗತಿ ನಿರ್ವಹಣೆ")}</span>
+              <h2>{t("Daily Records", "ದೈನಂದಿನ ದಾಖಲೆಗಳು")}</h2>
+              <p>
+                {t(
+                  "Maintain attendance and daily learning activities.",
+                  "ಹಾಜರಾತಿ ಮತ್ತು ದೈನಂದಿನ ಕಲಿಕಾ ಚಟುವಟಿಕೆಗಳನ್ನು ನಿರ್ವಹಿಸಿ."
+                )}
+              </p>
             </div>
 
             <div className="teacher-lesson-form">
-              <h3>➕ Add Daily Record</h3>
+              <h3>➕ {t("Add Daily Record", "ದೈನಂದಿನ ದಾಖಲೆ ಸೇರಿಸಿ")}</h3>
 
-             
-<form onSubmit={saveDailyRecord}>
-  <div className="teacher-lesson-fields">
-    <select
-      value={recordStudent}
-      onChange={(e) => setRecordStudent(e.target.value)}
-      required
-      disabled={teacherStudents.length === 0}
-    >
-      <option value="">Select Student</option>
-      {teacherStudents.map((student) => (
-        <option key={student.id} value={student.id}>
-          {student.name} - {student.className}
-        </option>
-      ))}
-    </select>
+              <form onSubmit={saveDailyRecord}>
+                <div className="teacher-lesson-fields">
+                  <select
+                    value={recordStudent}
+                    onChange={(e) => setRecordStudent(e.target.value)}
+                    required
+                    disabled={teacherStudents.length === 0}
+                  >
+                    <option value="">
+                      {t("Select Student", "ವಿದ್ಯಾರ್ಥಿಯನ್ನು ಆಯ್ಕೆಮಾಡಿ")}
+                    </option>
+                    {teacherStudents.map((student) => (
+                      <option key={student.id} value={student.studentId}>
+                        {student.name} - {student.className}
+                      </option>
+                    ))}
+                  </select>
 
-    <input
-      type="date"
-      value={recordDate}
-      onChange={(e) => setRecordDate(e.target.value)}
-      required
-    />
+                  <input
+                    type="date"
+                    value={recordDate}
+                    onChange={(e) => setRecordDate(e.target.value)}
+                    required
+                  />
 
-    <select
-      value={recordAttendance}
-      onChange={(e) => setRecordAttendance(e.target.value)}
-    >
-      <option value="Present">Present</option>
-      <option value="Absent">Absent</option>
-      <option value="Late">Late</option>
-    </select>
+                  <select
+                    value={recordAttendance}
+                    onChange={(e) => setRecordAttendance(e.target.value)}
+                  >
+                    <option value="Present">{t("Present", "ಹಾಜರು")}</option>
+                    <option value="Absent">{t("Absent", "ಗೈರು")}</option>
+                    <option value="Late">{t("Late", "ತಡವಾಗಿ")}</option>
+                  </select>
 
-    <input
-      type="text"
-      placeholder="Daily activity or lesson completed"
-      value={recordActivity}
-      onChange={(e) => setRecordActivity(e.target.value)}
-      required
-    />
+                  <input
+                    type="text"
+                    placeholder={t(
+                      "Daily activity or lesson completed",
+                      "ದೈನಂದಿನ ಚಟುವಟಿಕೆ ಅಥವಾ ಪೂರ್ಣಗೊಂಡ ಪಾಠ"
+                    )}
+                    value={recordActivity}
+                    onChange={(e) => setRecordActivity(e.target.value)}
+                    required
+                  />
 
-    <input
-      type="text"
-      placeholder="Teacher remarks (optional)"
-      value={recordRemarks}
-      onChange={(e) => setRecordRemarks(e.target.value)}
-    />
-  </div>
+                  <input
+                    type="text"
+                    placeholder={t(
+                      "Teacher remarks (optional)",
+                      "ಶಿಕ್ಷಕರ ಟಿಪ್ಪಣಿಗಳು (ಐಚ್ಛಿಕ)"
+                    )}
+                    value={recordRemarks}
+                    onChange={(e) => setRecordRemarks(e.target.value)}
+                  />
+                </div>
 
-  {dailyRecordError && (
-    <p style={{ color: "#dc2626" }}>{dailyRecordError}</p>
-  )}
+                {dailyRecordError && (
+                  <p style={{ color: "#dc2626" }}>{dailyRecordError}</p>
+                )}
 
-  {dailyRecordSuccess && (
-    <p style={{ color: "green" }}>{dailyRecordSuccess}</p>
-  )}
+                {dailyRecordSuccess && (
+                  <p style={{ color: "green" }}>{dailyRecordSuccess}</p>
+                )}
 
-  <button
-    type="submit"
-    disabled={dailyRecordSaving || teacherStudents.length === 0}
-  >
-    {dailyRecordSaving ? "Saving..." : "Save Daily Record"}
-  </button>
-</form>
-
+                <button
+                  type="submit"
+                  disabled={dailyRecordSaving || teacherStudents.length === 0}
+                >
+                  {dailyRecordSaving
+                    ? t("Saving...", "ಉಳಿಸಲಾಗುತ್ತಿದೆ...")
+                    : t("Save Daily Record", "ದೈನಂದಿನ ದಾಖಲೆ ಉಳಿಸಿ")}
+                </button>
+              </form>
 
               {teacherStudents.length === 0 && (
-                <p>No assigned students are available.</p>
+                <p>
+                  {t(
+                    "No assigned students are available.",
+                    "ನಿಯೋಜಿತ ವಿದ್ಯಾರ್ಥಿಗಳು ಲಭ್ಯವಿಲ್ಲ."
+                  )}
+                </p>
               )}
             </div>
 
             <div className="teacher-created-lessons">
-              <h3>Daily Records ({dailyRecords.length})</h3>
+              <h3>
+                {t("Daily Records", "ದೈನಂದಿನ ದಾಖಲೆಗಳು")} ({dailyRecords.length})
+              </h3>
 
-              {dailyRecords.length === 0 ? (
-                <p>No daily records added yet.</p>
+              {dailyRecordsLoading ? (
+                <p>
+                  {t(
+                    "Loading daily records...",
+                    "ದೈನಂದಿನ ದಾಖಲೆಗಳನ್ನು ಲೋಡ್ ಮಾಡಲಾಗುತ್ತಿದೆ..."
+                  )}
+                </p>
+              ) : dailyRecords.length === 0 ? (
+                <p>
+                  {t(
+                    "No daily records added yet.",
+                    "ಇನ್ನೂ ಯಾವುದೇ ದೈನಂದಿನ ದಾಖಲೆಗಳನ್ನು ಸೇರಿಸಿಲ್ಲ."
+                  )}
+                </p>
               ) : (
                 <div className="teacher-created-lesson-grid">
-                  {dailyRecords.map((record) => (
-                    <article key={record.id}>
-                      <span>📅 {record.date}</span>
-                      <h3>{record.student}</h3>
-                      <p>Attendance: {record.attendance}</p>
-                      <p>Activity: {record.activity}</p>
-                      <small>{record.remarks || "No remarks added"}</small>
-                    </article>
-                  ))}
+                  {dailyRecords.map((record) => {
+                    const attendanceText =
+                      record.attendance === "Present"
+                        ? t("Present", "ಹಾಜರು")
+                        : record.attendance === "Absent"
+                          ? t("Absent", "ಗೈರು")
+                          : record.attendance === "Late"
+                            ? t("Late", "ತಡವಾಗಿ")
+                            : t("Not recorded", "ದಾಖಲಾಗಿಲ್ಲ");
+                    return (
+                      <article key={record.id}>
+                        <span>📅 {record.date}</span>
+                        <h3>{record.student}</h3>
+                        <p>
+                          {t("Attendance", "ಹಾಜರಾತಿ")}: {attendanceText}
+                        </p>
+                        <p>
+                          {t("Activity", "ಚಟುವಟಿಕೆ")}: {record.activity}
+                        </p>
+                        <small>
+                          {record.remarks ||
+                            t("No remarks added", "ಯಾವುದೇ ಟಿಪ್ಪಣಿ ಸೇರಿಸಿಲ್ಲ")}
+                        </small>
+                      </article>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -2964,49 +3481,80 @@ async function saveSubmissionReview() {
         ) : active === "Settings" ? (
           <section className="teacher-settings-page">
             <div className="teacher-section-heading">
-              <span>ACCOUNT PREFERENCES</span>
-              <h2>Settings</h2>
-              <p>View your teacher profile and manage preferences.</p>
+              <span>{t("ACCOUNT PREFERENCES", "ಖಾತೆಯ ಆದ್ಯತೆಗಳು")}</span>
+              <h2>{t("Settings", "ಸೆಟ್ಟಿಂಗ್‌ಗಳು")}</h2>
+              <p>
+                {t(
+                  "View your teacher profile and manage preferences.",
+                  "ನಿಮ್ಮ ಶಿಕ್ಷಕರ ಪ್ರೊಫೈಲ್ ವೀಕ್ಷಿಸಿ ಮತ್ತು ಆದ್ಯತೆಗಳನ್ನು ನಿರ್ವಹಿಸಿ."
+                )}
+              </p>
             </div>
 
             <div className="teacher-settings-card">
-              <h3>👤 Teacher Profile</h3>
+              <h3>👤 {t("Teacher Profile", "ಶಿಕ್ಷಕರ ಪ್ರೊಫೈಲ್")}</h3>
 
               <div className="teacher-settings-fields">
                 <label>
-                  Teacher Name
+                  {t("Teacher Name", "ಶಿಕ್ಷಕರ ಹೆಸರು")}
                   <input type="text" value={teacherName} readOnly />
                 </label>
 
                 <label>
-                  Email Address
+                  {t("Email Address", "ಇಮೇಲ್ ವಿಳಾಸ")}
                   <input type="email" value={teacherEmail} readOnly />
                 </label>
               </div>
             </div>
 
             <div className="teacher-settings-card">
-              <h3>🌐 Language Preferences</h3>
+              <h3>🌐 {t("Language Preferences", "ಭಾಷೆಯ ಆದ್ಯತೆಗಳು")}</h3>
 
               <label>
-                Preferred Language
+                {t("Preferred Language", "ಆದ್ಯತೆಯ ಭಾಷೆ")}
                 <select
                   value={teacherLanguage}
-                  onChange={(e) => setTeacherLanguage(e.target.value)}
+                  disabled={teacherLanguageSaving}
+                  onChange={(e) =>
+                    handleLanguageChange(normalizeLanguage(e.target.value))
+                  }
                 >
-                  <option>English</option>
-                  <option>Kannada</option>
+                  <option value="English">English</option>
+                  <option value="Kannada">ಕನ್ನಡ (Kannada)</option>
                 </select>
               </label>
 
-              <p>Language changes are currently local to this page.</p>
+              <p>
+                {t(
+                  "Your preferred language is saved to your account profile.",
+                  "ನಿಮ್ಮ ಆದ್ಯತೆಯ ಭಾಷೆಯನ್ನು ನಿಮ್ಮ ಖಾತೆ ಪ್ರೊಫೈಲ್‌ನಲ್ಲಿ ಉಳಿಸಲಾಗುತ್ತದೆ."
+                )}
+              </p>
+
+              {teacherLanguageStatus && (
+                <p
+                  role={
+                    teacherLanguageStatus.type === "error" ? "alert" : "status"
+                  }
+                  style={{
+                    marginTop: "10px",
+                    fontWeight: 600,
+                    color:
+                      teacherLanguageStatus.type === "error"
+                        ? "#dc2626"
+                        : "#26765b",
+                  }}
+                >
+                  {teacherLanguageStatus.text}
+                </p>
+              )}
             </div>
 
             <div className="teacher-settings-card">
-              <h3>🔔 Notifications</h3>
+              <h3>🔔 {t("Notifications", "ಅಧಿಸೂಚನೆಗಳು")}</h3>
 
               <label className="teacher-notification-option">
-                <span>Enable notifications</span>
+                <span>{t("Enable notifications", "ಅಧಿಸೂಚನೆಗಳನ್ನು ಸಕ್ರಿಯಗೊಳಿಸಿ")}</span>
                 <input
                   type="checkbox"
                   checked={teacherNotifications}
@@ -3020,16 +3568,22 @@ async function saveSubmissionReview() {
         ) : (
           <section className="teacher-placeholder">
             <span>✨</span>
-            <h2>{active}</h2>
-            <p>This section is ready for the next development phase.</p>
+            <h2>{getMenuLabel(active)}</h2>
+            <p>
+              {t(
+                "This section is ready for the next development phase.",
+                "ಈ ವಿಭಾಗವು ಮುಂದಿನ ಹಂತಕ್ಕೆ ಸಿದ್ಧವಾಗಿದೆ."
+              )}
+            </p>
             <button onClick={() => setActive("Overview")}>
-              ← Back to Overview
+              ← {t("Back to Overview", "ಅವಲೋಕನಕ್ಕೆ ಹಿಂತಿರುಗಿ")}
             </button>
           </section>
         )}
 
         <footer className="teacher-footer">
-          © 2026 PRAGATHI · LEARN · EXPLORE · GROW
+          © 2026 PRAGATHI ·{" "}
+          {t("LEARN · EXPLORE · GROW", "ಕಲಿಯಿರಿ · ಅನ್ವೇಷಿಸಿ · ಬೆಳೆಯಿರಿ")}
         </footer>
       </section>
     </main>
